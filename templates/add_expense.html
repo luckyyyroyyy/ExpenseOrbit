@@ -1,0 +1,169 @@
+{% extends 'base.html' %}
+{% block content %}
+
+
+
+
+<!-- Page Header -->
+<div class="page-header">
+    <h1><i class="fas fa-plus-circle"></i> Add Expense</h1>
+    <p class="page-subtitle">Record a new expense transaction</p>
+</div>
+
+<!-- Form Card -->
+<div class="card" style="max-width: 600px; margin: 0 auto;">
+    <!-- AI Receipt Scanner -->
+    <div style="background: rgba(139, 92, 246, 0.1); border: 1px dashed var(--primary); padding: 20px; border-radius: 12px; margin-bottom: 25px; text-align: center;">
+        <h4 style="color: var(--primary); margin-bottom: 10px;"><i class="fas fa-magic"></i> AI Receipt Scanner</h4>
+        <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 15px;">Upload a receipt and let AI extract the amount and date for you!</p>
+        
+        <input type="file" id="receipt-upload" accept="image/*" style="display: none;">
+        <button type="button" class="btn btn-secondary" onclick="document.getElementById('receipt-upload').click();" id="upload-btn">
+            <i class="fas fa-camera"></i> Upload Receipt
+        </button>
+        <span id="scan-status" style="display: block; margin-top: 10px; font-size: 13px; font-weight: 600;"></span>
+    </div>
+
+    <form method="POST" id="expense-form">
+        <!-- Amount Group -->
+        <div class="form-group">
+            <label for="amount"><i class="fas fa-money-bill"></i> Amount</label>
+            <div style="display: flex;">
+                <span style="display: flex; align-items: center; padding: 0 14px; background: rgba(15, 23, 42, 0.6); border: 1px solid var(--border-color); border-right: none; border-radius: 8px 0 0 8px; font-weight: 600; color: var(--text-muted);">₹</span>
+                <input type="number" id="amount" name="amount" placeholder="0.00" step="0.01" required 
+                       style="border-radius: 0 8px 8px 0; flex: 1;">
+            </div>
+        </div>
+
+        <!-- Category Group -->
+        <div class="form-group">
+            <label for="category"><i class="fas fa-tag"></i> Category</label>
+            <select id="category" name="category" required>
+                <option value="" disabled selected>-- Select a Category --</option>
+                {% for cat in categories %}
+                <option value="{{ cat.name }}">&#xf02b; &nbsp; {{ cat.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <!-- Note Group -->
+        <div class="form-group">
+            <label for="note"><i class="fas fa-note-sticky"></i> Note / Description</label>
+            <input type="text" id="note" name="note" placeholder="Add a note (optional)">
+        </div>
+
+        <!-- Date Group -->
+        <div class="form-group">
+            <label for="date"><i class="fas fa-calendar"></i> Date</label>
+            <input type="date" id="date" name="date" required>
+        </div>
+
+        <!-- Buttons -->
+        <div style="display: flex; gap: 12px; margin-top: 30px;">
+            <button type="submit" class="btn" style="flex: 1; justify-content: center;">
+                <i class="fas fa-save"></i> Save Expense
+            </button>
+            <a href="/" class="btn btn-outline" style="flex: 1; justify-content: center; text-decoration: none;">
+                <i class="fas fa-times"></i> Cancel
+            </a>
+        </div>
+    </form>
+
+    <!-- Quick Tips -->
+    <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid var(--border-color);">
+        <h3 style="font-size: 14px; color: var(--text-muted); margin-bottom: 12px; letter-spacing: 0.5px; text-transform: uppercase;">
+            <i class="fas fa-lightbulb"></i> Quick Tips
+        </h3>
+        <ul style="font-size: 14px; color: var(--text-secondary); margin-left: 0; list-style: none; line-height: 1.8;">
+            <li><i class="fas fa-check" style="color: var(--success); margin-right: 8px;"></i> Be accurate with amounts</li>
+            <li><i class="fas fa-check" style="color: var(--success); margin-right: 8px;"></i> Use consistent category names</li>
+            <li><i class="fas fa-check" style="color: var(--success); margin-right: 8px;"></i> Add descriptions for better tracking</li>
+        </ul>
+    </div>
+</div>
+
+<script>
+    document.getElementById('receipt-upload').addEventListener('change', function(e) {
+        if (e.target.files.length === 0) return;
+        
+        const file = e.target.files[0];
+        const formData = new FormData();
+        formData.append('receipt', file);
+        
+        const statusEl = document.getElementById('scan-status');
+        const uploadBtn = document.getElementById('upload-btn');
+        
+        statusEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Analyzing receipt with AI...';
+        statusEl.style.color = 'var(--info)';
+        uploadBtn.disabled = true;
+        
+        fetch('/scan_receipt', {
+            method: 'POST',
+            body: formData
+        })
+        .then(response => response.json())
+        .then(data => {
+            uploadBtn.disabled = false;
+            
+            if (data.error) {
+                let errorHtml = `<i class="fas fa-exclamation-triangle"></i> ${data.message}`;
+                if (data.install_url) {
+                    errorHtml += `<br><a href="${data.install_url}" target="_blank" style="color: #4FACFE; text-decoration: underline; margin-top: 5px; display: inline-block;">Download Tesseract OCR Here &raquo;</a>`;
+                }
+                statusEl.innerHTML = errorHtml;
+                statusEl.style.color = 'var(--danger)';
+                return;
+            }
+            
+            statusEl.innerHTML = '<i class="fas fa-check-circle"></i> Scan complete! Form auto-filled.';
+            statusEl.style.color = 'var(--success)';
+            
+            if (data.amount) document.getElementById('amount').value = data.amount;
+            if (data.date) document.getElementById('date').value = data.date;
+            if (data.note) document.getElementById('note').value = data.note;
+            if (data.category && data.category !== "") {
+                let options = document.getElementById('category').options;
+                for (let i = 0; i < options.length; i++) {
+                    if (options[i].text.toLowerCase().includes(data.category.toLowerCase()) || options[i].value === data.category) {
+                        document.getElementById('category').selectedIndex = i;
+                        break;
+                    }
+                }
+            }
+            
+        })
+        .catch(err => {
+            uploadBtn.disabled = false;
+            statusEl.innerHTML = '<i class="fas fa-times-circle"></i> Connection error.';
+            statusEl.style.color = 'var(--danger)';
+        });
+    });
+
+    document.getElementById('expense-form').addEventListener('submit', function(e) {
+        if (!navigator.onLine) {
+            e.preventDefault(); // Stop normal form submission
+            
+            const expenseData = {
+                amount: document.getElementById('amount').value,
+                category: document.getElementById('category').value,
+                note: document.getElementById('note').value,
+                date: document.getElementById('date').value
+            };
+            
+            if (typeof saveExpenseOffline === 'function') {
+                saveExpenseOffline(expenseData).then(() => {
+                    alert("Saved offline! It will sync automatically when you reconnect.");
+                    document.getElementById('expense-form').reset();
+                    window.location.href = '/dashboard';
+                }).catch(err => {
+                    alert("Failed to save offline: " + err);
+                });
+            } else {
+                alert("Offline module not loaded. Cannot save.");
+            }
+        }
+        // If online, let the form submit normally via POST
+    });
+</script>
+
+{% endblock %}

@@ -1,0 +1,8 @@
+Flask
+Flask-SQLAlchemy
+matplotlib
+pandas
+reportlab
+Werkzeug
+pytesseract
+Pillow

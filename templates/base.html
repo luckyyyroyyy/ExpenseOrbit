@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Expense Tracker Pro</title>
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+    <!-- Custom Styles (Cache Busted) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?version=3.2">
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Favicon -->
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+
+    <!-- PWA -->
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+    <meta name="theme-color" content="#0f172a">
+
+    <style>
+        @keyframes slideDown {
+            from {
+                opacity: 0;
+                transform: translateY(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .flash {
+            padding: 12px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            animation: slideDown 0.5s ease;
+        }
+
+        .success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .danger {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        .info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeeba;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Offline Banner -->
+    <div id="offline-banner" style="display: none; background: rgba(239, 68, 68, 0.9); color: white; padding: 10px; text-align: center; font-weight: 500; position: sticky; top: 0; z-index: 9999; backdrop-filter: blur(10px);">
+        <i class="fas fa-wifi"></i> You are currently offline.
+    </div>
+
+    <script>
+        // Prevent theme flash
+        if (localStorage.getItem('theme') === 'light') {
+            document.body.classList.add('light-theme');
+        }
+    </script>
+    
+    <!-- Navigation Bar -->
+    <nav class="navbar">
+        <div class="navbar-left">
+            <a href="/dashboard" class="navbar-brand">
+                <img src="{{ url_for('static', filename='logo.png') }}" alt="ExpenseOrbit Logo" class="navbar-logo">
+                ExpenseOrbit
+            </a>
+        </div>
+
+        <!-- Hamburger Button (Mobile) -->
+        <button class="hamburger" id="hamburger-btn" aria-label="Toggle navigation">
+            <span class="hamburger-line"></span>
+            <span class="hamburger-line"></span>
+            <span class="hamburger-line"></span>
+        </button>
+
+        <div class="navbar-nav" id="navbar-nav">
+            <a href="/dashboard"><i class="fas fa-home"></i> <span class="nav-label">Dashboard</span></a>
+            
+            <!-- Transactions Dropdown -->
+            <div class="nav-dropdown">
+                <a href="#" onclick="toggleMenu('transactions-menu'); return false;">
+                    <i class="fas fa-exchange-alt"></i> <span class="nav-label">Transactions <i class="fas fa-caret-down" style="font-size: 12px; margin-left: 2px;"></i></span>
+                </a>
+                <div id="transactions-menu" class="dropdown-content">
+                    <a href="/add"><i class="fas fa-minus-circle" style="color: #ef4444; width: 16px;"></i> <span class="nav-label">Add Expense</span></a>
+                    <a href="/add_income"><i class="fas fa-plus-circle" style="color: #10b981; width: 16px;"></i> <span class="nav-label">Add Income</span></a>
+                </div>
+            </div>
+
+            <!-- Manage Dropdown -->
+            <div class="nav-dropdown">
+                <a href="#" onclick="toggleMenu('manage-menu'); return false;">
+                    <i class="fas fa-tasks"></i> <span class="nav-label">Manage <i class="fas fa-caret-down" style="font-size: 12px; margin-left: 2px;"></i></span>
+                </a>
+                <div id="manage-menu" class="dropdown-content">
+                    <a href="/categories"><i class="fas fa-tags" style="color: #3b82f6; width: 16px;"></i> <span class="nav-label">Categories</span></a>
+                    <a href="/goals"><i class="fas fa-bullseye" style="color: #f59e0b; width: 16px;"></i> <span class="nav-label">Goals</span></a>
+                    <a href="{{ url_for('subscriptions') }}"><i class="fas fa-calendar-alt" style="color: #8b5cf6; width: 16px;"></i> <span class="nav-label">Subscriptions</span></a>
+                </div>
+            </div>
+            
+            <!-- Reports Dropdown -->
+            <div class="nav-dropdown">
+                <a href="#" onclick="toggleMenu('report-submenu'); return false;">
+                    <i class="fas fa-file-export"></i> <span class="nav-label">Export <i class="fas fa-caret-down" style="font-size: 12px; margin-left: 2px;"></i></span>
+                </a>
+                <div id="report-submenu" class="dropdown-content">
+                    <a href="{{ url_for('download_report', month=request.args.get('month')) }}"><i class="fas fa-file-pdf" style="color: #ef4444; width: 16px;"></i> <span class="nav-label">As PDF</span></a>
+                    <a href="{{ url_for('export_csv', month=request.args.get('month')) }}"><i class="fas fa-file-csv" style="color: #10b981; width: 16px;"></i> <span class="nav-label">As CSV</span></a>
+                </div>
+            </div>
+
+            <!-- Profile Dropdown -->
+            <div class="nav-dropdown">
+                <a href="#" onclick="toggleMenu('profile-menu'); return false;" style="padding: 6px 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);">
+                    <i class="fas fa-user-circle" style="font-size: 18px;"></i> <i class="fas fa-caret-down" style="font-size: 12px; margin-left: 2px;"></i>
+                </a>
+                <div id="profile-menu" class="dropdown-content profile-menu-right">
+                    <a href="#" id="theme-toggle" title="Toggle Theme">
+                        <i class="fas fa-sun" id="theme-icon" style="color: #f59e0b; width: 16px;"></i> <span class="nav-label">Theme</span>
+                    </a>
+                    <a href="{{ url_for('settings') }}"><i class="fas fa-cog" style="color: #94a3b8; width: 16px;"></i> <span class="nav-label">Settings</span></a>
+                    <div style="height: 1px; background: rgba(255,255,255,0.1); margin: 5px 0;"></div>
+                    <a href="/logout" style="color: #ef4444;"><i class="fas fa-sign-out-alt" style="width: 16px;"></i> <span class="nav-label">Logout</span></a>
+                </div>
+            </div>
+            
+            <script>
+                function toggleMenu(menuId) {
+                    // Close all other menus first
+                    document.querySelectorAll('.dropdown-content').forEach(m => {
+                        if(m.id !== menuId) m.style.display = 'none';
+                    });
+                    const menu = document.getElementById(menuId);
+                    menu.style.display = menu.style.display === 'none' ? 'flex' : 'none';
+                }
+                
+                // Close menus when clicking outside
+                document.addEventListener('click', function(e) {
+                    if (!e.target.closest('.nav-dropdown')) {
+                        document.querySelectorAll('.dropdown-content').forEach(m => m.style.display = 'none');
+                    }
+                });
+            </script>
+        </div>
+    </nav>
+
+    <div class="container">
+
+        <!-- Flash Messages -->
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div style="position: fixed; top: 24px; right: 24px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; pointer-events: none;">
+                {% for category, message in messages %}
+                <div class="toast" style="position: relative; top: 0; right: 0; border-left-color: var(--{{ category if category in ['success', 'danger', 'warning', 'info'] else 'primary' }}); pointer-events: auto;">
+                    <i class="fas fa-{{ 'check-circle' if category == 'success' else 'exclamation-triangle' if category == 'warning' else 'info-circle' if category == 'info' else 'exclamation-circle' }}" style="color: var(--{{ category if category in ['success', 'danger', 'warning', 'info'] else 'primary' }}); font-size: 1.2rem;"></i>
+                    <span>{{ message }}</span>
+                </div>
+                {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+
+        {% block content %}{% endblock %}
+
+    </div>
+
+    <!-- Features Logic -->
+    <script>
+        // --- Mobile Hamburger Menu ---
+        const hamburgerBtn = document.getElementById('hamburger-btn');
+        const navbarNav = document.getElementById('navbar-nav');
+        
+        if (hamburgerBtn && navbarNav) {
+            hamburgerBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                hamburgerBtn.classList.toggle('active');
+                navbarNav.classList.toggle('open');
+            });
+
+            // Close menu when clicking a normal link
+            navbarNav.querySelectorAll('a').forEach(link => {
+                link.addEventListener('click', () => {
+                    if (link.id === 'theme-toggle' || link.hasAttribute('onclick')) return;
+                    hamburgerBtn.classList.remove('active');
+                    navbarNav.classList.remove('open');
+                });
+            });
+
+            // Close menu when clicking outside
+            document.addEventListener('click', (e) => {
+                if (!navbarNav.contains(e.target) && !hamburgerBtn.contains(e.target)) {
+                    hamburgerBtn.classList.remove('active');
+                    navbarNav.classList.remove('open');
+                }
+            });
+        }
+
+        // --- Theme Toggle ---
+        const themeToggle = document.getElementById('theme-toggle');
+        const themeIcon = document.getElementById('theme-icon');
+        
+        if (themeToggle && themeIcon) {
+            // Update icon on page load
+            if (document.body.classList.contains('light-theme')) {
+                themeIcon.classList.replace('fa-sun', 'fa-moon');
+            }
+
+            themeToggle.addEventListener('click', (e) => {
+                e.preventDefault();
+                document.body.classList.toggle('light-theme');
+                
+                if (document.body.classList.contains('light-theme')) {
+                    localStorage.setItem('theme', 'light');
+                    themeIcon.classList.replace('fa-sun', 'fa-moon');
+                } else {
+                    localStorage.setItem('theme', 'dark');
+                    themeIcon.classList.replace('fa-moon', 'fa-sun');
+                }
+            });
+        }
+
+        // --- PWA Service Worker ---
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                // Hardcoded path since this file must load at root usually, but passing via static is fine for standard assets. 
+                // Wait, service worker scope depends on location. It should be at root. 
+                // We'll put sw.js in root or serve it via a route to give it root scope.
+                navigator.serviceWorker.register('/sw.js')
+                    .catch(err => console.log('SW Registration failed: ', err));
+            });
+        }
+    </script>
+    <script src="{{ url_for('static', filename='offline.js') }}"></script>
+</body>
+</html>
