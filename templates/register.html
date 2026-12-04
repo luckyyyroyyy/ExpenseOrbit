@@ -1,302 +1,338 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
+
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Register | ExpenseOrbit</title>
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#4f46e5">
+    <title>Create Account — ExpenseOrbit</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}?v=4">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-
-        body {
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            background: #05050a;
-            background-image:
-                radial-gradient(circle at 80% 30%, rgba(161, 140, 209, 0.08), transparent 50%),
-                radial-gradient(circle at 20% 70%, rgba(79, 172, 254, 0.08), transparent 50%);
-            min-height: 100vh;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            padding: 20px;
-            color: #f8fafc;
+    <link
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet">
+    <script>
+        (function () {
+            const saved = localStorage.getItem('eo_theme');
+            document.documentElement.setAttribute('data-theme', saved === 'dark' ? 'dark' : 'light');
+        })();
+    </script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: ['selector', '[data-theme="dark"]'],
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    }
+                }
+            }
         }
-
-        .register-container {
-            width: 100%;
-            max-width: 420px;
-        }
-
-        .register-card {
-            background: rgba(15, 15, 20, 0.6);
-            backdrop-filter: blur(24px);
-            -webkit-backdrop-filter: blur(24px);
-            border-radius: 24px;
-            border: 1px solid rgba(255, 255, 255, 0.06);
-            box-shadow: 0 25px 80px rgba(0, 0, 0, 0.6);
-            overflow: hidden;
-            animation: slideUp 0.6s cubic-bezier(0.25, 0.8, 0.25, 1);
-        }
-
-        .register-header {
-            padding: 40px 30px 30px;
-            text-align: center;
-            position: relative;
-        }
-
-        .register-header::after {
-            content: '';
-            position: absolute;
-            bottom: 0;
-            left: 30px;
-            right: 30px;
-            height: 1px;
-            background: linear-gradient(90deg, transparent, rgba(161, 140, 209, 0.3), rgba(79, 172, 254, 0.3), transparent);
-        }
-
-        .register-logo {
-            width: 72px;
-            height: 72px;
-            border-radius: 50%;
-            object-fit: cover;
-            margin-bottom: 20px;
-            box-shadow: 0 0 30px rgba(161, 140, 209, 0.3);
-            border: 2px solid rgba(161, 140, 209, 0.2);
-        }
-
-        .register-header h1 {
-            font-size: 26px;
-            font-weight: 800;
-            background: linear-gradient(to right, #a18cd1, #4facfe);
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
-            margin-bottom: 6px;
-        }
-
-        .register-header p {
-            font-size: 14px;
-            color: #94a3b8;
-            font-weight: 400;
-        }
-
-        .register-body {
-            padding: 30px;
-        }
-
-        .form-group {
-            margin-bottom: 22px;
-        }
-
-        .form-group label {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            margin-bottom: 8px;
-            font-weight: 600;
-            color: #e2e8f0;
-            font-size: 13px;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-
-        .form-group label i {
-            color: #a18cd1;
-            font-size: 12px;
-        }
-
-        .form-group input {
-            width: 100%;
-            padding: 14px 18px;
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 12px;
-            font-size: 15px;
-            font-family: inherit;
-            font-weight: 500;
-            transition: all 0.3s ease;
-            background: rgba(5, 5, 10, 0.5);
-            color: #f8fafc;
-            -webkit-appearance: none;
-        }
-
-        .form-group input:focus {
-            outline: none;
-            border-color: #a18cd1;
-            box-shadow: 0 0 0 3px rgba(161, 140, 209, 0.15);
-            background: rgba(5, 5, 10, 0.7);
-        }
-
-        .form-group input::placeholder {
-            color: #64748b;
-        }
-
-        .password-hint {
-            font-size: 12px;
-            color: #94a3b8;
-            margin-top: 8px;
-            padding: 8px 12px;
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid rgba(255, 255, 255, 0.05);
-            border-radius: 8px;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-
-        .password-hint i {
-            color: #4facfe;
-        }
-
-        .register-btn {
-            width: 100%;
-            padding: 14px 20px;
-            background: linear-gradient(135deg, #a18cd1, #4facfe);
-            color: #05050a;
-            border: none;
-            border-radius: 50px;
-            font-size: 15px;
-            font-weight: 700;
-            font-family: inherit;
-            cursor: pointer;
-            transition: all 0.3s ease;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 10px;
-            box-shadow: 0 4px 20px rgba(161, 140, 209, 0.3);
-            margin-top: 8px;
-        }
-
-        .register-btn:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 8px 30px rgba(161, 140, 209, 0.5);
-        }
-
-        .register-footer {
-            text-align: center;
-            margin-top: 28px;
-            padding-top: 20px;
-            border-top: 1px solid rgba(255, 255, 255, 0.06);
-        }
-
-        .register-footer p {
-            color: #64748b;
-            font-size: 14px;
-            margin-bottom: 6px;
-        }
-
-        .register-footer a {
-            color: #a18cd1;
-            text-decoration: none;
-            font-weight: 700;
-            font-size: 14px;
-            transition: color 0.3s ease;
-        }
-
-        .register-footer a:hover {
-            color: #4facfe;
-        }
-
-        .alert {
-            margin-bottom: 20px;
-            padding: 14px 16px;
-            border-radius: 12px;
-            border-left: 3px solid;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            font-size: 14px;
-            font-weight: 500;
-            animation: slideDown 0.3s ease;
-        }
-
-        .alert-danger {
-            background: rgba(239, 68, 68, 0.1);
-            color: #f87171;
-            border-color: #ef4444;
-        }
-
-        .alert-success {
-            background: rgba(16, 185, 129, 0.1);
-            color: #34d399;
-            border-color: #10b981;
-        }
-
-        @keyframes slideUp {
-            from { opacity: 0; transform: translateY(30px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-
-        @keyframes slideDown {
-            from { opacity: 0; transform: translateY(-10px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-
-        @media (max-width: 480px) {
-            .register-header { padding: 30px 20px 24px; }
-            .register-header h1 { font-size: 22px; }
-            .register-body { padding: 24px 20px; }
-            .register-logo { width: 60px; height: 60px; }
-        }
-    </style>
+    </script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=4.2">
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+    <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
 </head>
-<body>
 
-<div class="register-container">
-    <div class="register-card">
-        <div class="register-header">
-            <img src="{{ url_for('static', filename='logo.png') }}" alt="ExpenseOrbit" class="register-logo">
-            <h1>Create Account</h1>
-            <p>Start your financial journey today</p>
+<body class="eo-bg-grid min-h-screen flex flex-col relative overflow-x-hidden" x-data="registerShowcase()">
+    <!-- Soft Daylight Ambient Glows -->
+    <div class="fixed inset-0 -z-10 pointer-events-none overflow-hidden">
+        <div class="absolute -top-28 right-10 w-[440px] h-[440px] rounded-full bg-emerald-500/10 blur-3xl"></div>
+        <div class="absolute bottom-0 -left-20 w-[460px] h-[460px] rounded-full bg-indigo-500/10 blur-3xl"></div>
+    </div>
+
+    <!-- Top Floating Bar -->
+    <header class="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-6 flex items-center justify-between">
+        <a href="{{ url_for('landing') }}" class="inline-flex items-center gap-2.5 no-underline">
+            <img src="{{ url_for('static', filename='logo.png') }}?v=4" alt="ExpenseOrbit"
+                class="w-11 h-11 rounded-xl object-cover ring-1 ring-indigo-500/20">
+            <div>
+                <span class="font-bold text-base tracking-tight block leading-none"
+                    style="color: var(--text-primary);">ExpenseOrbit</span>
+                <span class="text-[11px] font-medium" style="color: var(--text-muted);">Personal Finance OS</span>
+            </div>
+        </a>
+
+        <div class="flex items-center gap-2.5">
+            <a href="{{ url_for('landing') }}" class="eo-btn-secondary !py-1.5 !px-3 !text-xs">
+                <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">Overview</span>
+            </a>
+            <button type="button" @click="toggleTheme()" class="p-2 rounded-xl border transition-colors"
+                style="background-color: var(--bg-surface); border-color: var(--border-color); color: var(--text-secondary);"
+                aria-label="Toggle theme">
+                <i x-show="!darkMode" data-lucide="moon" class="w-4 h-4"></i>
+                <i x-show="darkMode" x-cloak data-lucide="sun" class="w-4 h-4 text-amber-400"></i>
+            </button>
         </div>
+    </header>
 
-        <div class="register-body">
-            {% with messages = get_flashed_messages(with_categories=true) %}
+    <!-- Main Orbital Bento Workspace -->
+    <main class="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 flex items-center">
+        <div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
+
+            <!-- Left 5 Cols: Focal Auth Card -->
+            <div class="lg:col-span-5 eo-card p-6 sm:p-8" style="box-shadow: var(--shadow-lg);">
+                <!-- Segmented Switcher -->
+                <div class="grid grid-cols-2 p-1 rounded-xl mb-7 border"
+                    style="background-color: var(--bg-subtle); border-color: var(--border-color);">
+                    <a href="{{ url_for('login') }}"
+                        class="py-2 text-center text-xs font-semibold rounded-lg no-underline transition-colors hover:text-indigo-600"
+                        style="color: var(--text-muted);">
+                        Sign In
+                    </a>
+                    <span class="py-2 text-center text-xs font-bold rounded-lg shadow-xs"
+                        style="background-color: var(--bg-surface); color: var(--brand-primary);">
+                        Create Account
+                    </span>
+                </div>
+
+                <div class="mb-6">
+                    <h1 class="text-2xl font-extrabold tracking-tight" style="color: var(--text-primary);">Launch your
+                        workspace</h1>
+                    <p class="text-sm mt-1" style="color: var(--text-muted);">Default categories & offline sync are
+                        pre-configured automatically.</p>
+                </div>
+
+                {% with messages = get_flashed_messages(with_categories=true) %}
                 {% if messages %}
+                <div class="space-y-2 mb-5">
                     {% for category, message in messages %}
-                        <div class="alert alert-{{ category }}">
-                            <i class="fas fa-{{ 'check-circle' if category == 'success' else 'exclamation-circle' }}"></i>
-                            <span>{{ message }}</span>
-                        </div>
+                    <div
+                        class="px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2
+                            {% if category == 'success' %}bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-900 dark:text-emerald-300
+                            {% elif category == 'warning' %}bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/40 dark:border-amber-900 dark:text-amber-300
+                            {% elif category == 'info' %}bg-indigo-50 border-indigo-200 text-indigo-800 dark:bg-indigo-950/40 dark:border-indigo-900 dark:text-indigo-300
+                            {% else %}bg-rose-50 border-rose-200 text-rose-800 dark:bg-rose-950/40 dark:border-rose-900 dark:text-rose-300{% endif %}">
+                        <i data-lucide="{{ 'check-circle-2' if category == 'success' else 'info' if category == 'info' else 'alert-circle' }}"
+                            class="w-4 h-4 shrink-0"></i>
+                        <span>{{ message }}</span>
+                    </div>
                     {% endfor %}
+                </div>
                 {% endif %}
-            {% endwith %}
+                {% endwith %}
 
-            <form method="POST">
-                <div class="form-group">
-                    <label><i class="fas fa-user"></i> Full Name</label>
-                    <input type="text" name="name" placeholder="John Doe" required>
+                <!-- Social Sign-Up (Google) -->
+                <div class="mb-5">
+                    <a href="{{ url_for('auth_google') }}"
+                       class="eo-tap eo-btn-secondary !py-2.5 !px-4 !text-sm w-full">
+                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                            <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+                            <path fill="#34A853" d="M12 24c3.3 0 6.08-1.09 8.11-2.96l-3.88-3.05c-1.09.73-2.48 1.16-4.23 1.16-3.26 0-6.02-2.2-7-5.16H1.01v3.14C3.05 21.14 7.21 24 12 24Z"/>
+                            <path fill="#FBBC05" d="M5 14c-.25-.73-.39-1.51-.39-2.31s.14-1.58.39-2.31V6.24H1.01C.37 7.52 0 8.95 0 11.69s.37 4.17 1.01 5.45L5 14Z"/>
+                            <path fill="#EA4335" d="M12 4.75c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.86 1.01 7.01l3.99 3.14C5.98 6.95 8.74 4.75 12 4.75Z"/>
+                        </svg>
+                        <span>Sign up with Google</span>
+                    </a>
                 </div>
 
-                <div class="form-group">
-                    <label><i class="fas fa-envelope"></i> Email Address</label>
-                    <input type="email" name="email" placeholder="you@example.com" required>
+                <div class="relative flex items-center justify-center mb-5">
+                    <div class="w-full border-t" style="border-color: var(--border-color);"></div>
+                    <span class="px-3 text-[11px] font-semibold uppercase tracking-wider shrink-0"
+                          style="background-color: var(--bg-surface); color: var(--text-muted);">or with email</span>
+                    <div class="w-full border-t" style="border-color: var(--border-color);"></div>
                 </div>
 
-                <div class="form-group">
-                    <label><i class="fas fa-lock"></i> Password</label>
-                    <input type="password" name="password" placeholder="••••••••" required minlength="6">
-                    <div class="password-hint">
-                        <i class="fas fa-info-circle"></i> Use at least 6 characters
+                <form method="POST" class="space-y-4">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                    <div>
+                        <label for="name" class="block text-xs font-semibold uppercase tracking-wider mb-1.5"
+                            style="color: var(--text-secondary);">Full Name</label>
+                        <div class="relative">
+                            <i data-lucide="user"
+                                class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                            <input id="name" type="text" name="name" x-model="fullName" class="eo-input !pl-10"
+                                placeholder="Lucky Roy" required autocomplete="name">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label for="email" class="block text-xs font-semibold uppercase tracking-wider mb-1.5"
+                            style="color: var(--text-secondary);">Email Address</label>
+                        <div class="relative">
+                            <i data-lucide="mail"
+                                class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                            <input id="email" type="email" name="email" class="eo-input !pl-10"
+                                placeholder="you@example.com" required autocomplete="email">
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label for="password" class="block text-xs font-semibold uppercase tracking-wider"
+                                style="color: var(--text-secondary);">Password</label>
+                            <span x-show="password.length > 0" x-cloak class="text-[11px] font-bold"
+                                :class="strengthColor()" x-text="strengthLabel()"></span>
+                        </div>
+                        <div class="relative">
+                            <i data-lucide="lock"
+                                class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                            <input id="password" :type="showPass ? 'text' : 'password'" name="password"
+                                x-model="password" class="eo-input !pl-10 !pr-11" placeholder="Minimum 6 characters"
+                                required minlength="6" autocomplete="new-password">
+                            <button type="button" @click="showPass = !showPass"
+                                class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-600 p-1"
+                                aria-label="Toggle password visibility">
+                                <i x-show="!showPass" data-lucide="eye" class="w-4 h-4"></i>
+                                <i x-show="showPass" x-cloak data-lucide="eye-off" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+
+                        <!-- Live 4-Segment Strength Meter -->
+                        <div class="grid grid-cols-4 gap-1.5 mt-2">
+                            <span class="h-1 rounded-full transition-colors"
+                                :class="strengthScore() >= 1 ? strengthBar() : 'bg-slate-200 dark:bg-slate-700'"></span>
+                            <span class="h-1 rounded-full transition-colors"
+                                :class="strengthScore() >= 2 ? strengthBar() : 'bg-slate-200 dark:bg-slate-700'"></span>
+                            <span class="h-1 rounded-full transition-colors"
+                                :class="strengthScore() >= 3 ? strengthBar() : 'bg-slate-200 dark:bg-slate-700'"></span>
+                            <span class="h-1 rounded-full transition-colors"
+                                :class="strengthScore() >= 4 ? strengthBar() : 'bg-slate-200 dark:bg-slate-700'"></span>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="eo-btn-primary w-full !py-3 mt-2">
+                        <span>Create Free Account</span>
+                        <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                    </button>
+                </form>
+
+                <p class="mt-6 text-xs text-center" style="color: var(--text-muted);">
+                    Already have an account?
+                    <a href="{{ url_for('login') }}"
+                        class="font-semibold text-indigo-600 hover:text-indigo-500 no-underline">Sign in here</a>
+                </p>
+
+                <!-- Mobile Trust Highlights -->
+                <div class="lg:hidden mt-6 pt-5 border-t flex flex-wrap items-center justify-center gap-3 text-[11px]"
+                    style="border-color: var(--border-color); color: var(--text-muted);">
+                    <span class="inline-flex items-center gap-1"><i data-lucide="scan-line"
+                            class="w-3 h-3 text-indigo-600"></i> OCR</span>
+                    <span class="inline-flex items-center gap-1"><i data-lucide="wifi-off"
+                            class="w-3 h-3 text-emerald-600"></i> Offline PWA</span>
+                    <span class="inline-flex items-center gap-1"><i data-lucide="shield-check"
+                            class="w-3 h-3 text-sky-600"></i> CSRF Protected</span>
+                </div>
+            </div>
+
+            <!-- Right 7 Cols: Live Workspace Provisioning Preview (Light-First) -->
+            <div class="hidden lg:grid lg:col-span-7 grid-cols-12 gap-4">
+                <!-- Personalized Live Workspace Preview Card -->
+                <div class="col-span-12 eo-card p-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center gap-3">
+                            <span
+                                class="w-10 h-10 rounded-xl bg-indigo-600 text-white font-bold flex items-center justify-center uppercase"
+                                x-text="(fullName.trim()[0] || 'E')"></span>
+                            <div>
+                                <p class="text-sm font-bold" style="color: var(--text-primary);"
+                                    x-text="(fullName.trim() ? fullName.trim() + '\'s Workspace' : 'Your ExpenseOrbit Workspace')">
+                                </p>
+                                <p class="text-xs" style="color: var(--text-muted);">Ready in &lt; 60 seconds · Zero
+                                    setup</p>
+                            </div>
+                        </div>
+                        <span
+                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Auto-provisioned
+                        </span>
+                    </div>
+
+                    <p class="text-[11px] font-bold uppercase tracking-wider mb-2.5" style="color: var(--text-muted);">
+                        Included Default Categories</p>
+                    <div class="flex flex-wrap gap-2">
+                        <span
+                            class="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">Food</span>
+                        <span
+                            class="px-2.5 py-1 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300">Transport</span>
+                        <span
+                            class="px-2.5 py-1 rounded-full text-xs font-semibold bg-pink-50 text-pink-700 dark:bg-pink-950/50 dark:text-pink-300">Entertainment</span>
+                        <span
+                            class="px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">Shopping</span>
+                        <span
+                            class="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">Salary</span>
+                        <span
+                            class="px-2.5 py-1 rounded-full text-xs font-semibold bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300">Freelance</span>
                     </div>
                 </div>
 
-                <button type="submit" class="register-btn">
-                    <i class="fas fa-user-check"></i> Create Account
-                </button>
-            </form>
+                <!-- Feature Highlights Bento -->
+                <div class="col-span-6 eo-card p-5">
+                    <div
+                        class="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 flex items-center justify-center mb-3">
+                        <i data-lucide="scan-line" class="w-4 h-4"></i>
+                    </div>
+                    <h2 class="text-sm font-bold" style="color: var(--text-primary);">AI Receipt OCR</h2>
+                    <p class="text-xs mt-1 leading-relaxed" style="color: var(--text-muted);">Upload receipts to extract
+                        total, merchant, and date automatically.</p>
+                </div>
 
-            <div class="register-footer">
-                <p>Already have an account?</p>
-                <a href="{{ url_for('login') }}">Sign in here</a>
+                <div class="col-span-6 eo-card p-5">
+                    <div
+                        class="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center mb-3">
+                        <i data-lucide="file-text" class="w-4 h-4"></i>
+                    </div>
+                    <h2 class="text-sm font-bold" style="color: var(--text-primary);">Executive PDF & CSV</h2>
+                    <p class="text-xs mt-1 leading-relaxed" style="color: var(--text-muted);">Download clean monthly
+                        statements with embedded distribution charts.</p>
+                </div>
+
+                <div class="col-span-12 eo-card px-5 py-3.5 flex items-center justify-between text-xs"
+                    style="color: var(--text-muted);">
+                    <span class="inline-flex items-center gap-1.5 font-medium"><i data-lucide="globe"
+                            class="w-3.5 h-3.5 text-indigo-600"></i> INR · USD · EUR · GBP</span>
+                    <span class="inline-flex items-center gap-1.5 font-medium"><i data-lucide="repeat"
+                            class="w-3.5 h-3.5 text-emerald-600"></i> Auto Subscriptions</span>
+                    <span class="inline-flex items-center gap-1.5 font-medium"><i data-lucide="wifi-off"
+                            class="w-3.5 h-3.5 text-sky-600"></i> Offline Sync</span>
+                </div>
             </div>
         </div>
-    </div>
-</div>
+    </main>
 
+    <script>
+        function registerShowcase() {
+            return {
+                fullName: '',
+                password: '',
+                showPass: false,
+                darkMode: document.documentElement.getAttribute('data-theme') === 'dark',
+                toggleTheme() {
+                    this.darkMode = !this.darkMode;
+                    const theme = this.darkMode ? 'dark' : 'light';
+                    document.documentElement.setAttribute('data-theme', theme);
+                    localStorage.setItem('eo_theme', theme);
+                },
+                strengthScore() {
+                    const p = this.password || '';
+                    if (!p) return 0;
+                    let s = 0;
+                    if (p.length >= 6) s++;
+                    if (p.length >= 10) s++;
+                    if (/[A-Z]/.test(p) && /[0-9]/.test(p)) s++;
+                    if (/[^A-Za-z0-9]/.test(p)) s++;
+                    return Math.max(1, s);
+                },
+                strengthLabel() {
+                    return ['', 'Weak', 'Fair', 'Good', 'Strong'][this.strengthScore()];
+                },
+                strengthColor() {
+                    return ['', 'text-rose-600', 'text-amber-600', 'text-sky-600', 'text-emerald-600'][this.strengthScore()];
+                },
+                strengthBar() {
+                    return ['', 'bg-rose-500', 'bg-amber-500', 'bg-sky-500', 'bg-emerald-500'][this.strengthScore()];
+                }
+            };
+        }
+        document.addEventListener('DOMContentLoaded', () => {
+            if (window.lucide) lucide.createIcons();
+        });
+    </script>
 </body>
+
 </html>

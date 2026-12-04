@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% block title %}Transactions{% endblock %}
+
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+    <div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight" style="color: var(--text-primary);">Transactions</h1>
+        <p class="text-sm mt-1" style="color: var(--text-muted);">Search, filter, edit, and audit all income and expense entries.</p>
+    </div>
+    <div class="grid grid-cols-2 sm:flex items-center gap-2.5 w-full sm:w-auto">
+        <a href="{{ url_for('add_income') }}" class="eo-btn-secondary !text-xs">
+            <i data-lucide="plus-circle" class="w-4 h-4 text-emerald-600"></i>
+            <span>Log Income</span>
+        </a>
+        <a href="{{ url_for('add_expense') }}" class="eo-btn-primary !text-xs">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Add Expense</span>
+        </a>
+    </div>
+</div>
+
+<!-- HTMX Filter Toolbar -->
+<div class="eo-card p-4 mb-5">
+    <form id="tx-filter-form"
+          hx-get="{{ url_for('transactions') }}"
+          hx-target="#tx-results"
+          hx-trigger="keyup changed delay:250ms from:#tx-search, change from:#tx-type, change from:#tx-category, change from:#tx-month"
+          hx-push-url="true"
+          class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+            <input id="tx-search" type="text" name="q" value="{{ q }}" placeholder="Search notes or categories..." class="eo-input !pl-9 !py-2 !text-sm">
+        </div>
+
+        <select id="tx-type" name="type" class="eo-select !py-2 !text-sm">
+            <option value="all" {% if tx_type == 'all' %}selected{% endif %}>All Types (Income & Expense)</option>
+            <option value="expense" {% if tx_type == 'expense' %}selected{% endif %}>Expenses Only</option>
+            <option value="income" {% if tx_type == 'income' %}selected{% endif %}>Income Only</option>
+        </select>
+
+        <select id="tx-category" name="category" class="eo-select !py-2 !text-sm">
+            <option value="">All Categories</option>
+            {% for cat in all_categories %}
+            <option value="{{ cat }}" {% if category_filter == cat %}selected{% endif %}>{{ cat }}</option>
+            {% endfor %}
+        </select>
+
+        <div class="flex items-center gap-2">
+            <input id="tx-month" type="month" name="month" value="{{ '' if month_param == 'all' else month_param }}" class="eo-input !py-2 !text-sm font-mono-num">
+            <a href="{{ url_for('transactions') }}" class="eo-btn-secondary !py-2 !px-3 !text-xs shrink-0" title="Reset filters">Reset</a>
+        </div>
+    </form>
+</div>
+
+<!-- Live HTMX Target -->
+<div id="tx-results">
+    {% include 'partials/transactions_table.html' %}
+</div>
+{% endblock %}

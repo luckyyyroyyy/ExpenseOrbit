@@ -1,464 +1,539 @@
 {% extends 'base.html' %}
+{% block title %}Dashboard{% endblock %}
+
 {% block content %}
-
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
-
-
-<!-- Page Header -->
-<div class="page-header" style="margin-bottom: 30px;">
-    <h1><i class="fas fa-chart-line"></i> Welcome, {{ session['user_name'] }}!</h1>
-    <p class="page-subtitle">Here's your financial overview for <strong>{{ readable_month }}</strong></p>
-</div>
-
-<!-- Month Filter -->
-<div class="card" style="margin-bottom: 25px;">
-    <div class="card-header">
-        <h3><i class="fas fa-calendar-alt"></i> Select Period</h3>
-    </div>
-    <form method="GET" action="{{ url_for('index') }}" style="display: flex; gap: 15px; align-items: center;">
-        <div class="form-group" style="margin: 0; flex: 1; max-width: 200px;">
-            <input type="month" name="month" value="{{ selected_month }}" style="padding: 10px 14px;">
-        </div>
-        <button type="submit" class="btn"><i class="fas fa-filter"></i> Filter</button>
-    </form>
-</div>
-
-<!-- Summary Stats Grid -->
-<div class="summary-grid">
-    <div class="card income" style="animation: fadeInUp 0.5s ease backwards; animation-delay: 0.1s;">
-        <h3><i class="fas fa-arrow-down"
-                style="color: #34d399; filter: drop-shadow(0 0 5px rgba(52, 211, 153, 0.5));"></i> Total Income</h3>
-        <p>₹ {{ total_income }}</p>
-    </div>
-
-    <div class="card expense" style="animation: fadeInUp 0.5s ease backwards; animation-delay: 0.2s;">
-        <h3><i class="fas fa-arrow-up"
-                style="color: #f87171; filter: drop-shadow(0 0 5px rgba(248, 113, 113, 0.5));"></i> Total Expense</h3>
-        <p>₹ {{ total_expense }}</p>
-    </div>
-
-    <div class="card savings" style="animation: fadeInUp 0.5s ease backwards; animation-delay: 0.3s;">
-        <h3><i class="fas fa-piggy-bank"
-                style="color: #818cf8; filter: drop-shadow(0 0 5px rgba(129, 140, 248, 0.5));"></i> Savings</h3>
-        <p>₹ {{ savings }}</p>
-    </div>
-
-    <div class="card score" style="animation: fadeInUp 0.5s ease backwards; animation-delay: 0.4s;">
-        <h3><i class="fas fa-star" style="color: #38bdf8; filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.5));"></i>
-            Financial Score</h3>
-        <p>{{ score }}/100</p>
-    </div>
-</div>
-
-<!-- Quick Actions -->
-<div class="card" style="margin-bottom: 25px; animation: fadeInUp 0.5s ease backwards; animation-delay: 0.5s;">
-    <div class="card-header">
-        <h3><i class="fas fa-bolt"
-                style="color: var(--warning); filter: drop-shadow(0 0 5px rgba(245, 158, 11, 0.5));"></i> Quick Actions
-        </h3>
-    </div>
-    <div style="display: flex; flex-wrap: wrap; gap: 15px;">
-        <a class="btn btn-primary" href="{{ url_for('add_expense') }}">
-            <i class="fas fa-plus-circle"></i> Add Expense
-        </a>
-        <a class="btn btn-secondary" href="{{ url_for('add_income') }}">
-            <i class="fas fa-money-bill"></i> Add Income
-        </a>
-        <a class="btn" href="{{ url_for('add_auto_expense') }}" style="background: linear-gradient(135deg, #10b981, #059669); color: white;">
-            <i class="fas fa-sms"></i> Auto-Add (SMS)
-        </a>
-        <a class="btn btn-primary" href="{{ url_for('set_budget') }}">
-            <i class="fas fa-bullseye"></i> Set Budget
-        </a>
-        <a class="btn btn-secondary" href="{{ url_for('subscriptions') }}">
-            <i class="fas fa-calendar-check"></i> Subscriptions
-        </a>
-    </div>
-</div>
-
-<!-- Achievements (Gamification) -->
-<div class="card" style="margin-bottom: 25px; animation: fadeInUp 0.5s ease backwards; animation-delay: 0.55s;">
-    <div class="card-header">
-        <h3><i class="fas fa-trophy" style="color: #fbbf24; filter: drop-shadow(0 0 5px rgba(251, 191, 36, 0.5));"></i> Achievements</h3>
-        {% if streak > 0 %}
-        <span class="badge" style="background: rgba(239, 68, 68, 0.1); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.2);">
-            🔥 {{ streak }} Day Streak
-        </span>
-        {% endif %}
-    </div>
-    
-    <div style="display: flex; gap: 15px; flex-wrap: wrap;">
-        {% if badges %}
-            {% for badge in badges %}
-            <div style="flex: 1; min-width: 150px; background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; padding: 15px; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; overflow: hidden;">
-                <!-- Subtle glow effect behind icon -->
-                <div style="position: absolute; width: 60px; height: 60px; background: {{ badge.color }}; filter: blur(30px); opacity: 0.2; top: 10px; z-index: 0;"></div>
-                <i class="fas {{ badge.icon }}" style="font-size: 32px; color: {{ badge.color }}; margin-bottom: 10px; filter: drop-shadow(0 0 8px {{ badge.color }}66); z-index: 1;"></i>
-                <h4 style="margin: 0 0 5px 0; color: var(--text-light); font-size: 15px; font-weight: 600; z-index: 1;">{{ badge.name }}</h4>
-                <p style="margin: 0; color: var(--text-muted); font-size: 12px; z-index: 1;">{{ badge.desc }}</p>
-            </div>
-            {% endfor %}
-        {% else %}
-            <div style="width: 100%; text-align: center; padding: 20px; color: var(--text-muted);">
-                <i class="fas fa-lock" style="font-size: 24px; margin-bottom: 10px; opacity: 0.3;"></i>
-                <p style="margin: 0; font-size: 14px;">Log expenses and stay under budget to unlock badges!</p>
-            </div>
-        {% endif %}
-    </div>
-</div>
-
-<!-- Budget Monitoring -->
-{% if budget_data %}
-<div class="card" style="margin-bottom: 25px;">
-    <div class="card-header">
-        <h3><i class="fas fa-chart-pie"></i> Budget Monitoring</h3>
-        <span class="badge" style="background: rgba(99, 102, 241, 0.1); color: #6366f1;">{{ budget_data|length }}
-            Categories</span>
-    </div>
-
-    {% for b in budget_data %}
-    <div class="progress-container">
-        <div class="progress-label">
-            <strong>{{ b.category }}</strong>
-            <span style="color: #64748b;">₹ {{ "%.2f"|format(b.spent) }} / ₹ {{ "%.2f"|format(b.limit) }}</span>
-        </div>
-        <div class="progress-bar">
-            <div class="progress-fill {% if b.status == 'danger' %}danger{% elif b.status == 'warning' %}warning{% else %}success{% endif %}"
-                style="width: min(100%, {{ b.percentage }}%);">
-            </div>
-        </div>
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
-            <small style="color: var(--text-muted);">{{ b.percentage }}% Spent</small>
-            {% if b.status == 'danger' %}
-            <span class="badge badge-danger" style="width: fit-content;">
-                <i class="fas fa-exclamation-triangle"></i> Budget Exceeded!
-            </span>
-            {% elif b.status == 'warning' %}
-            <span class="badge badge-warning" style="width: fit-content;">
-                <i class="fas fa-exclamation-circle"></i> Near Limit
-            </span>
-            {% else %}
-            <span class="badge badge-success" style="width: fit-content;">
-                <i class="fas fa-check-circle"></i> On Track
+<!-- Top Header & Period Controls -->
+<div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 sm:gap-4 mb-5">
+    <div>
+        <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-xl sm:text-3xl font-extrabold tracking-tight" style="color: var(--text-primary);">
+                Welcome, {{ session['user_name'] }}
+            </h1>
+            {% if streak > 0 %}
+            <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800">
+                <i data-lucide="flame" class="w-3.5 h-3.5 text-amber-500"></i>
+                {{ streak }}d streak
             </span>
             {% endif %}
         </div>
+        <p class="text-xs sm:text-sm mt-1" style="color: var(--text-muted);">
+            Overview for <strong style="color: var(--text-secondary);">{{ readable_month }}</strong> · <span class="font-mono-num font-semibold">{{ currency_code }}</span>
+        </p>
     </div>
-    {% endfor %}
+
+    <div class="flex flex-wrap items-center gap-2">
+        <form method="GET" action="{{ url_for('index') }}" class="flex items-center flex-1 sm:flex-initial">
+            <input type="month" name="month" value="{{ selected_month }}"
+                   onchange="this.form.submit()"
+                   class="eo-input !py-2 !px-3 !text-xs w-full sm:!w-auto font-mono-num">
+        </form>
+        <a href="{{ url_for('download_report', month=selected_month) }}" class="eo-btn-secondary !py-2 !px-3 !text-xs">
+            <i data-lucide="file-text" class="w-3.5 h-3.5 text-rose-600"></i>
+            <span>PDF</span>
+        </a>
+        <a href="{{ url_for('export_csv', month=selected_month) }}" class="eo-btn-secondary !py-2 !px-3 !text-xs">
+            <i data-lucide="download" class="w-3.5 h-3.5 text-emerald-600"></i>
+            <span>CSV</span>
+        </a>
+        <a href="{{ url_for('add_expense') }}" class="hidden sm:inline-flex eo-btn-primary !py-2 !px-3.5 !text-xs">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            <span>Add Expense</span>
+        </a>
+    </div>
 </div>
-{% endif %}
 
-<!-- Charts Section -->
-<h2 style="margin-top: 40px; margin-bottom: 20px; text-align: center; font-weight: 300; letter-spacing: 2px;"><i
-        class="fas fa-analytics"></i> MONTHLY OVERVIEW</h2>
+<!-- Mobile Quick Action Horizontal Strip -->
+<div class="lg:hidden flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 mb-4">
+    <a href="{{ url_for('add_expense') }}" class="eo-tap shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold bg-indigo-600 text-white no-underline">
+        <i data-lucide="scan-line" class="w-3.5 h-3.5"></i>
+        <span>Expense / OCR</span>
+    </a>
+    <a href="{{ url_for('add_income') }}" class="eo-tap shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border no-underline"
+       style="background-color: var(--bg-surface); border-color: var(--border-color); color: var(--text-primary);">
+        <i data-lucide="plus-circle" class="w-3.5 h-3.5 text-emerald-600"></i>
+        <span>Income</span>
+    </a>
+    <a href="{{ url_for('add_auto_expense') }}" class="eo-tap shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border no-underline"
+       style="background-color: var(--bg-surface); border-color: var(--border-color); color: var(--text-primary);">
+        <i data-lucide="message-square-text" class="w-3.5 h-3.5 text-sky-600"></i>
+        <span>SMS Import</span>
+    </a>
+    <a href="{{ url_for('set_budget') }}" class="eo-tap shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border no-underline"
+       style="background-color: var(--bg-surface); border-color: var(--border-color); color: var(--text-primary);">
+        <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-amber-600"></i>
+        <span>Budgets</span>
+    </a>
+    <a href="{{ url_for('subscriptions') }}" class="eo-tap shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border no-underline"
+       style="background-color: var(--bg-surface); border-color: var(--border-color); color: var(--text-primary);">
+        <i data-lucide="repeat" class="w-3.5 h-3.5 text-indigo-600"></i>
+        <span>Subscriptions</span>
+    </a>
+</div>
 
-<div class="chart-container">
-    <div class="chart-box" style="animation-delay: 0.6s;">
-        <h3 style="text-align: center; margin-bottom: 10px; font-weight: 500;">
-            <i class="fas fa-chart-bar" style="color: var(--primary);"></i> Income vs Expense
-        </h3>
-        <div class="chart-canvas-wrap">
-            <canvas id="barChart"></canvas>
+<!-- Bento KPI Grid (2x2 on Mobile, 4-col on Desktop) -->
+<div class="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 mb-5">
+    <!-- Income KPI -->
+    <div class="eo-card eo-card-hover p-3.5 sm:p-5">
+        <div class="flex items-center justify-between gap-1">
+            <span class="text-[11px] sm:text-xs font-semibold uppercase tracking-wider truncate" style="color: var(--text-muted);">Income</span>
+            <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center shrink-0">
+                <i data-lucide="arrow-down-left" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
+            </span>
+        </div>
+        <p class="text-lg sm:text-2xl xl:text-3xl font-extrabold font-mono-num mt-2 sm:mt-3 truncate" style="color: var(--text-primary);">
+            {{ currency_symbol }}{{ "{:,.0f}".format(total_income) if total_income == total_income|int else "{:,.2f}".format(total_income) }}
+        </p>
+        <div class="mt-2 flex items-center gap-1.5 text-[11px] sm:text-xs">
+            {% if income_delta_pct is not none %}
+                <span class="inline-flex items-center font-semibold px-1.5 py-0.5 rounded-full
+                    {% if income_delta_pct >= 0 %}bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300{% else %}bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300{% endif %}">
+                    {{ '+' if income_delta_pct >= 0 else '' }}{{ income_delta_pct }}%
+                </span>
+                <span class="hidden sm:inline" style="color: var(--text-muted);">vs last mo</span>
+            {% else %}
+                <span class="truncate" style="color: var(--text-muted);">{{ incomes|length }} entries</span>
+            {% endif %}
         </div>
     </div>
 
-    <div class="chart-box" style="animation-delay: 0.7s;">
-        <h3 style="text-align: center; margin-bottom: 10px; font-weight: 500;">
-            <i class="fas fa-chart-doughnut" style="color: var(--secondary);"></i> Expense Distribution
-        </h3>
-        <div class="chart-canvas-wrap">
-            <canvas id="pieChart"></canvas>
+    <!-- Expense KPI -->
+    <div class="eo-card eo-card-hover p-3.5 sm:p-5">
+        <div class="flex items-center justify-between gap-1">
+            <span class="text-[11px] sm:text-xs font-semibold uppercase tracking-wider truncate" style="color: var(--text-muted);">Spend</span>
+            <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 flex items-center justify-center shrink-0">
+                <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
+            </span>
+        </div>
+        <p class="text-lg sm:text-2xl xl:text-3xl font-extrabold font-mono-num mt-2 sm:mt-3 truncate" style="color: var(--text-primary);">
+            {{ currency_symbol }}{{ "{:,.0f}".format(total_expense) if total_expense == total_expense|int else "{:,.2f}".format(total_expense) }}
+        </p>
+        <div class="mt-2 flex items-center gap-1.5 text-[11px] sm:text-xs">
+            {% if expense_delta_pct is not none %}
+                <span class="inline-flex items-center font-semibold px-1.5 py-0.5 rounded-full
+                    {% if expense_delta_pct <= 0 %}bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300{% else %}bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300{% endif %}">
+                    {{ '+' if expense_delta_pct > 0 else '' }}{{ expense_delta_pct }}%
+                </span>
+                <span class="hidden sm:inline" style="color: var(--text-muted);">vs last mo</span>
+            {% else %}
+                <span class="truncate" style="color: var(--text-muted);">{{ expenses|length }} entries</span>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Net Savings KPI -->
+    <div class="eo-card eo-card-hover p-3.5 sm:p-5">
+        <div class="flex items-center justify-between gap-1">
+            <span class="text-[11px] sm:text-xs font-semibold uppercase tracking-wider truncate" style="color: var(--text-muted);">Savings</span>
+            <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 flex items-center justify-center shrink-0">
+                <i data-lucide="piggy-bank" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
+            </span>
+        </div>
+        <p class="text-lg sm:text-2xl xl:text-3xl font-extrabold font-mono-num mt-2 sm:mt-3 truncate {% if savings >= 0 %}text-emerald-600{% else %}text-rose-600{% endif %}">
+            {{ currency_symbol }}{{ "{:,.0f}".format(savings) if savings == savings|int else "{:,.2f}".format(savings) }}
+        </p>
+        <div class="mt-2 text-[11px] sm:text-xs truncate" style="color: var(--text-muted);">
+            {% if total_income > 0 %}
+                <span class="font-semibold" style="color: var(--text-secondary);">{{ "%.1f"|format((savings / total_income) * 100) }}%</span> retained
+            {% else %}
+                Add income
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Financial Score KPI -->
+    <div class="eo-card eo-card-hover p-3.5 sm:p-5">
+        <div class="flex items-center justify-between gap-1">
+            <span class="text-[11px] sm:text-xs font-semibold uppercase tracking-wider truncate" style="color: var(--text-muted);">Health</span>
+            <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-sky-50 dark:bg-sky-950/50 text-sky-600 flex items-center justify-center shrink-0">
+                <i data-lucide="activity" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
+            </span>
+        </div>
+        <div class="flex items-baseline gap-1 mt-2 sm:mt-3">
+            <p class="text-lg sm:text-2xl xl:text-3xl font-extrabold font-mono-num text-indigo-600">{{ score }}</p>
+            <span class="text-xs font-semibold" style="color: var(--text-muted);">/100</span>
+        </div>
+        <div class="mt-2.5 h-1.5 rounded-full overflow-hidden" style="background-color: var(--bg-subtle);">
+            <div class="h-full rounded-full transition-all duration-500 {% if score >= 70 %}bg-emerald-500{% elif score >= 40 %}bg-amber-500{% else %}bg-rose-500{% endif %}"
+                 style="width: {{ score }}%;"></div>
         </div>
     </div>
 </div>
 
-<!-- Predictive Analytics Forecast Chart -->
-<div class="card" style="margin-top: 25px; margin-bottom: 25px; animation: fadeInUp 0.6s ease backwards; animation-delay: 0.75s; border-top: 3px solid var(--info);">
-    <h3 style="text-align: center; margin-bottom: 20px; font-weight: 500;">
-        <i class="fas fa-robot" style="color: var(--info);"></i> Predictive Core Forecast
-    </h3>
-    <div style="position: relative; height: 350px; width: 100%;">
-        <canvas id="forecastChart"></canvas>
+<!-- Primary Charts Row -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-6">
+    <!-- Predictive Cashflow Forecast -->
+    <div class="lg:col-span-8 eo-card p-5 sm:p-6">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+                <h2 class="text-base font-bold" style="color: var(--text-primary);">Predictive Spend Trajectory</h2>
+                <p class="text-xs" style="color: var(--text-muted);">Cumulative daily spend vs AI month-end projection</p>
+            </div>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                Forecast
+            </span>
+        </div>
+        <div id="eo-forecast-chart" class="w-full h-72"></div>
+    </div>
+
+    <!-- Category Distribution -->
+    <div class="lg:col-span-4 eo-card p-5 sm:p-6 flex flex-col">
+        <div class="mb-4">
+            <h2 class="text-base font-bold" style="color: var(--text-primary);">Category Breakdown</h2>
+            <p class="text-xs" style="color: var(--text-muted);">Share of expenses in {{ readable_month }}</p>
+        </div>
+        <div id="eo-donut-chart" class="w-full flex-1 min-h-[260px]"></div>
     </div>
 </div>
 
-<!-- Recent Transactions Table -->
-{% if recent_expenses %}
-<div class="card" style="margin-top: 30px; animation: fadeInUp 0.6s ease backwards; animation-delay: 0.8s;">
-    <div class="card-header">
-        <h3><i class="fas fa-list" style="color: var(--success);"></i> Recent Transactions</h3>
+<!-- Middle Row: Budgets + Smart Insights & Badges -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-6">
+    <!-- Budgets Progress -->
+    <div class="lg:col-span-6 eo-card p-5 sm:p-6">
+        <div class="flex items-center justify-between mb-4">
+            <div>
+                <h2 class="text-base font-bold" style="color: var(--text-primary);">Budget Utilization</h2>
+                <p class="text-xs" style="color: var(--text-muted);">Live tracking against monthly caps</p>
+            </div>
+            <a href="{{ url_for('set_budget') }}" class="text-xs font-semibold text-indigo-600 hover:text-indigo-500 no-underline">
+                Manage budgets →
+            </a>
+        </div>
+
+        {% if budget_data %}
+        <div class="space-y-4">
+            {% for b in budget_data %}
+            <div class="p-3.5 rounded-xl border" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                <div class="flex items-center justify-between text-sm mb-2">
+                    <span class="font-semibold" style="color: var(--text-primary);">{{ b.category }}</span>
+                    <span class="font-mono-num text-xs font-semibold" style="color: var(--text-secondary);">
+                        {{ currency_symbol }}{{ "{:,.2f}".format(b.spent) }} / {{ currency_symbol }}{{ "{:,.2f}".format(b.limit) }}
+                    </span>
+                </div>
+                <div class="h-2 rounded-full overflow-hidden" style="background-color: var(--bg-subtle);">
+                    <div class="h-full rounded-full transition-all duration-500
+                        {% if b.status == 'danger' %}bg-rose-500{% elif b.status == 'warning' %}bg-amber-500{% else %}bg-emerald-500{% endif %}"
+                        style="width: min(100%, {{ b.percentage }}%);"></div>
+                </div>
+                <div class="flex items-center justify-between mt-2 text-xs">
+                    <span class="font-mono-num" style="color: var(--text-muted);">{{ b.percentage }}% used</span>
+                    <span class="font-semibold
+                        {% if b.status == 'danger' %}text-rose-600{% elif b.status == 'warning' %}text-amber-600{% else %}text-emerald-600{% endif %}">
+                        {% if b.status == 'danger' %}Exceeded{% elif b.status == 'warning' %}Near Limit{% else %}On Track{% endif %}
+                    </span>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="py-10 text-center rounded-xl border border-dashed" style="border-color: var(--border-strong);">
+            <i data-lucide="sliders-horizontal" class="w-8 h-8 mx-auto mb-2 opacity-40"></i>
+            <p class="text-sm font-medium" style="color: var(--text-secondary);">No budgets configured yet</p>
+            <p class="text-xs mt-1 mb-4" style="color: var(--text-muted);">Set an overall or category limit to track burn rate.</p>
+            <a href="{{ url_for('set_budget') }}" class="eo-btn-secondary !py-1.5 !px-3.5 !text-xs">Set Monthly Budget</a>
+        </div>
+        {% endif %}
     </div>
-    <div class="table-container">
-        <table class="table">
+
+    <!-- Smart Insights + Achievements -->
+    <div class="lg:col-span-6 eo-card p-5 sm:p-6 flex flex-col justify-between gap-5">
+        <div>
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <h2 class="text-base font-bold" style="color: var(--text-primary);">AI Financial Insights</h2>
+                    <p class="text-xs" style="color: var(--text-muted);">Automated pacing, MoM trends & recommendations</p>
+                </div>
+            </div>
+
+            <div class="space-y-2.5">
+                {% for insight in insights %}
+                <div class="p-3.5 rounded-xl border flex items-start gap-3 text-sm
+                    {% if insight.type == 'danger' %}bg-rose-50/70 border-rose-200 text-rose-800 dark:bg-rose-950/30 dark:border-rose-900 dark:text-rose-300
+                    {% elif insight.type == 'warning' %}bg-amber-50/70 border-amber-200 text-amber-800 dark:bg-amber-950/30 dark:border-amber-900 dark:text-amber-300
+                    {% elif insight.type == 'good' %}bg-emerald-50/70 border-emerald-200 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-900 dark:text-emerald-300
+                    {% else %}bg-indigo-50/70 border-indigo-200 text-indigo-800 dark:bg-indigo-950/30 dark:border-indigo-900 dark:text-indigo-300{% endif %}">
+                    <i data-lucide="{{ 'alert-triangle' if insight.type in ['danger', 'warning'] else 'check-circle-2' if insight.type == 'good' else 'sparkles' }}"
+                       class="w-4 h-4 mt-0.5 shrink-0"></i>
+                    <span class="text-xs sm:text-sm font-medium leading-snug">{{ insight.message }}</span>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Unlocked Badges -->
+        <div class="pt-4 border-t" style="border-color: var(--border-color);">
+            <p class="text-xs font-semibold uppercase tracking-wider mb-3" style="color: var(--text-muted);">Milestones & Badges</p>
+            {% if badges %}
+            <div class="flex flex-wrap gap-2">
+                {% for badge in badges %}
+                <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold"
+                     style="background-color: var(--bg-canvas); border-color: var(--border-color); color: var(--text-primary);"
+                     title="{{ badge.desc }}">
+                    <span class="w-2 h-2 rounded-full" style="background-color: {{ badge.color }};"></span>
+                    <span>{{ badge.name }}</span>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-xs" style="color: var(--text-muted);">Log expenses consistently and keep spending under 70% of budget to unlock achievements.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Recent Activity Ledger -->
+<div class="eo-card overflow-hidden">
+    <div class="px-5 sm:px-6 py-4 border-b flex flex-wrap items-center justify-between gap-3" style="border-color: var(--border-color);">
+        <div>
+            <h2 class="text-base font-bold" style="color: var(--text-primary);">Recent Activity</h2>
+            <p class="text-xs" style="color: var(--text-muted);">Latest transactions in {{ readable_month }}</p>
+        </div>
+        <div class="flex items-center gap-2">
+            <button @click="openPalette()" class="eo-btn-secondary !py-1.5 !px-3 !text-xs">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5 text-indigo-600"></i>
+                <span>Quick Log (⌘K)</span>
+            </button>
+            <a href="{{ url_for('transactions') }}" class="eo-btn-primary !py-1.5 !px-3 !text-xs">
+                <span>View Full Ledger</span>
+                <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+            </a>
+        </div>
+    </div>
+
+    {% if recent_transactions %}
+    <!-- Native Mobile Transaction Cards (No Horizontal Scroll) -->
+    <div class="md:hidden divide-y" style="border-color: var(--border-color);">
+        {% for tx in recent_transactions %}
+        <div class="p-4 flex items-center justify-between gap-3" style="border-color: var(--border-color);">
+            <div class="flex items-center gap-3 min-w-0">
+                <span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0
+                    {% if tx.kind == 'income' %}bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600{% else %}bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600{% endif %}">
+                    <i data-lucide="{{ 'arrow-down-left' if tx.kind == 'income' else 'receipt' }}" class="w-4 h-4"></i>
+                </span>
+                <div class="min-w-0">
+                    <p class="text-sm font-bold truncate" style="color: var(--text-primary);">{{ tx.category }}</p>
+                    <p class="text-xs truncate" style="color: var(--text-muted);">{{ tx.note }} · {{ tx.date.strftime('%d %b') }}</p>
+                </div>
+            </div>
+            <div class="text-right shrink-0">
+                <p class="text-sm font-extrabold font-mono-num {% if tx.kind == 'income' %}text-emerald-600{% else %}text-rose-600{% endif %}">
+                    {{ '+' if tx.kind == 'income' else '-' }}{{ currency_symbol }}{{ "{:,.2f}".format(tx.amount) }}
+                </p>
+                <div class="inline-flex items-center gap-2 mt-1">
+                    {% if tx.kind == 'expense' %}
+                    <a href="{{ url_for('edit_expense', id=tx.id) }}" class="text-[11px] font-semibold text-indigo-600 no-underline">Edit</a>
+                    <form action="{{ url_for('delete_expense', id=tx.id) }}" method="POST" class="inline" onsubmit="return confirm('Delete this expense?');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="text-[11px] font-semibold text-rose-600">Delete</button>
+                    </form>
+                    {% else %}
+                    <a href="{{ url_for('edit_income', id=tx.id) }}" class="text-[11px] font-semibold text-indigo-600 no-underline">Edit</a>
+                    <form action="{{ url_for('delete_income', id=tx.id) }}" method="POST" class="inline" onsubmit="return confirm('Delete this income entry?');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="text-[11px] font-semibold text-rose-600">Delete</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+    <!-- Desktop Table -->
+    <div class="hidden md:block overflow-x-auto">
+        <table class="w-full text-left border-collapse">
             <thead>
-                <tr>
-                    <th><i class="fas fa-calendar"></i> Date</th>
-                    <th><i class="fas fa-tag"></i> Category</th>
-                    <th><i class="fas fa-note-sticky"></i> Note</th>
-                    <th><i class="fas fa-money-bill"></i> Amount</th>
+                <tr class="border-b text-[11px] font-semibold uppercase tracking-wider"
+                    style="background-color: var(--bg-subtle); border-color: var(--border-color); color: var(--text-muted);">
+                    <th class="py-3 px-5">Date</th>
+                    <th class="py-3 px-5">Category / Source</th>
+                    <th class="py-3 px-5">Description</th>
+                    <th class="py-3 px-5 text-right">Amount</th>
+                    <th class="py-3 px-5 text-right">Actions</th>
                 </tr>
             </thead>
-            <tbody>
-                {% for expense in recent_expenses %}
-                <tr>
-                    <td>{{ expense.expense_date.strftime('%d %b %Y') }}</td>
-                    <td>
-                        <span class="badge badge-info">{{ expense.category }}</span>
+            <tbody class="divide-y text-sm" style="border-color: var(--border-color);">
+                {% for tx in recent_transactions %}
+                <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors" style="border-color: var(--border-color);">
+                    <td class="py-3.5 px-5 font-mono-num text-xs whitespace-nowrap" style="color: var(--text-muted);">
+                        {{ tx.date.strftime('%d %b %Y') }}
                     </td>
-                    <td>{{ expense.note }}</td>
-                    <td style="color: #ef4444; font-weight: 600;">- ₹ {{ "%.2f"|format(expense.amount) }}</td>
+                    <td class="py-3.5 px-5 whitespace-nowrap">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold
+                            {% if tx.kind == 'income' %}bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300
+                            {% else %}bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300{% endif %}">
+                            {{ tx.category }}
+                        </span>
+                    </td>
+                    <td class="py-3.5 px-5 max-w-xs truncate" style="color: var(--text-secondary);">
+                        {{ tx.note }}
+                    </td>
+                    <td class="py-3.5 px-5 text-right font-mono-num font-bold whitespace-nowrap {% if tx.kind == 'income' %}text-emerald-600{% else %}text-rose-600{% endif %}">
+                        {{ '+' if tx.kind == 'income' else '-' }}{{ currency_symbol }}{{ "{:,.2f}".format(tx.amount) }}
+                    </td>
+                    <td class="py-3.5 px-5 text-right whitespace-nowrap">
+                        <div class="inline-flex items-center gap-1.5">
+                            {% if tx.kind == 'expense' %}
+                            <a href="{{ url_for('edit_expense', id=tx.id) }}" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-indigo-600" title="Edit">
+                                <i data-lucide="pencil" class="w-4 h-4"></i>
+                            </a>
+                            <form action="{{ url_for('delete_expense', id=tx.id) }}" method="POST" class="inline" onsubmit="return confirm('Delete this expense?');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-500 hover:text-rose-600" title="Delete">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </form>
+                            {% else %}
+                            <a href="{{ url_for('edit_income', id=tx.id) }}" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-indigo-600" title="Edit">
+                                <i data-lucide="pencil" class="w-4 h-4"></i>
+                            </a>
+                            <form action="{{ url_for('delete_income', id=tx.id) }}" method="POST" class="inline" onsubmit="return confirm('Delete this income entry?');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-500 hover:text-rose-600" title="Delete">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
-</div>
-{% endif %}
-
-<!-- Financial Insights -->
-<div class="insight-container"
-    style="margin-top: 30px; animation: fadeInUp 0.6s ease backwards; animation-delay: 0.9s;">
-    <h3><i class="fas fa-lightbulb"
-            style="color: var(--warning); filter: drop-shadow(0 0 5px rgba(245, 158, 11, 0.5));"></i> Financial Insights
-    </h3>
-
-    {% if score >= 80 %}
-    <div class="insight-box good">
-        <i class="fas fa-smile"></i>
-        <span>Excellent financial health! Keep maintaining your spending discipline.</span>
-    </div>
-    {% elif score >= 60 %}
-    <div class="insight-box warning">
-        <i class="fas fa-exclamation-circle"></i>
-        <span>Good progress! Try to increase your savings rate.</span>
-    </div>
     {% else %}
-    <div class="insight-box danger">
-        <i class="fas fa-triangle-exclamation"></i>
-        <span>Consider reviewing your spending patterns and creating a budget.</span>
-    </div>
-    {% endif %}
-
-    {% if savings > 0 %}
-    <div class="insight-box good">
-        <i class="fas fa-check-circle"></i>
-        <span>Great! You're saving ₹ {{ "%.2f"|format(savings) }} this month.</span>
-    </div>
-    {% else %}
-    <div class="insight-box danger">
-        <i class="fas fa-info-circle"></i>
-        <span>Your expenses exceed income. Review your spending.</span>
+    <div class="p-12 text-center">
+        <i data-lucide="inbox" class="w-10 h-10 mx-auto mb-3 opacity-35"></i>
+        <p class="text-sm font-semibold" style="color: var(--text-primary);">No transactions recorded for {{ readable_month }}</p>
+        <p class="text-xs mt-1 mb-4" style="color: var(--text-muted);">Log an expense, scan a receipt, or press ⌘K to quick-add.</p>
+        <a href="{{ url_for('add_expense') }}" class="eo-btn-primary !text-xs">Log First Expense</a>
     </div>
     {% endif %}
 </div>
+{% endblock %}
 
-<!-- SMART INSIGHTS SECTION -->
-<div class="insight-container" style="animation: fadeInUp 0.6s ease backwards; animation-delay: 1.0s;">
-    <h2>Smart Insights</h2>
-
-    {% for insight in insights %}
-    <div class="insight-box {{ insight.type }}">
-        {{ insight.message }}
-    </div>
-    {% endfor %}
-</div>
-
-<!-- ===== EXPENSE TABLE ===== -->
-<div class="card" style="margin-top: 30px; animation: fadeInUp 0.6s ease backwards; animation-delay: 1.1s;">
-    <div class="card-header">
-        <h3><i class="fas fa-history" style="color: var(--primary);"></i> Full Expense History</h3>
-    </div>
-    <div class="table-container" style="overflow-x: auto;">
-        <table class="table">
-            <thead>
-                <tr>
-                    <th>Amount</th>
-                    <th>Category</th>
-                    <th>Note</th>
-                    <th>Date</th>
-                    <th>Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for e in expenses %}
-                <tr>
-                    <td style="color: #f87171; font-weight: 600;">₹ {{ e.amount }}</td>
-                    <td><span class="badge badge-info">{{ e.category }}</span></td>
-                    <td>{{ e.note }}</td>
-                    <td>{{ e.expense_date }}</td>
-                    <td>
-                        <a class="btn btn-outline" style="padding: 6px 12px; font-size: 12px;"
-                            href="{{ url_for('edit_expense', id=e.id) }}"><i class="fas fa-edit"></i> Edit</a>
-                        <form action="{{ url_for('delete_expense', id=e.id) }}" method="POST" style="display:inline;">
-                            <button type="submit" class="btn btn-secondary"
-                                style="padding: 6px 12px; font-size: 12px;"><i class="fas fa-trash"></i> Delete</button>
-                        </form>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-</div>
-</div>
-<footer>
-    <p style="text-align:center; 
-          font-size: 14px; 
-          color: var(--text-muted);
-          margin-bottom: 20px;
-          margin-top: 40px;
-          letter-spacing: 1px;">
-        ExpenseOrbit • Powered by AI • 2026</p>
-</footer>
-
-
+{% block scripts %}
 <script>
-    const barLabels = JSON.parse('{{ bar_labels | tojson | safe }}');
-    const barValues = JSON.parse('{{ bar_values | tojson | safe }}');
-    const pieLabels = JSON.parse('{{ pie_labels | tojson | safe }}');
-    const pieValues = JSON.parse('{{ pie_values | tojson | safe }}');
-    
-    // Safety fallback for forecast vars in case they're undefined
-    const forecastDays = JSON.parse('{{ forecast_days|default("[]") | tojson | safe }}');
-    const actualCumulative = JSON.parse('{{ actual_cumulative|default("[]") | tojson | safe }}');
-    const projectedCumulative = JSON.parse('{{ projected_cumulative|default("[]") | tojson | safe }}');
-    
-    const readableMonth = '{{ readable_month }}';
+(function() {
+    const currencySym = {{ currency_symbol | tojson }};
+    const forecastDays = {{ forecast_days | default([]) | tojson }};
+    const actualCumulative = {{ actual_cumulative | default([]) | tojson }};
+    const projectedCumulative = {{ projected_cumulative | default([]) | tojson }};
+    const pieLabels = {{ pie_labels | tojson }};
+    const pieValues = {{ pie_values | tojson }};
 
-    // Bar Chart
-    const ctxBar = document.getElementById('barChart').getContext('2d');
-    new Chart(ctxBar, {
-        type: 'bar',
-        data: {
-            labels: barLabels,
-            datasets: [{
-                label: 'Amount (₹)',
-                data: barValues,
-                backgroundColor: [
-                    'rgba(76, 175, 80, 0.7)',  // Income Green
-                    'rgba(244, 67, 54, 0.7)'   // Expense Red
-                ],
-                borderColor: [
-                    'rgba(76, 175, 80, 1)',
-                    'rgba(244, 67, 54, 1)'
-                ],
-                borderWidth: 1
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                title: { display: true, text: 'Income vs Expense - ' + readableMonth, color: '#f8fafc' },
-                legend: { labels: { color: '#cbd5e1' } }
-            },
-            scales: {
-                y: {
-                    beginAtZero: true,
-                    grid: { color: 'rgba(255, 255, 255, 0.1)' },
-                    ticks: { color: '#cbd5e1' }
+    let forecastChart = null;
+    let donutChart = null;
+
+    function getChartPalette() {
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        return {
+            isDark,
+            textColor: isDark ? '#94a3b8' : '#64748b',
+            gridColor: isDark ? '#1f2937' : '#e2e8f0',
+            surface: isDark ? '#111827' : '#ffffff'
+        };
+    }
+
+    function renderCharts() {
+        const pal = getChartPalette();
+
+        if (forecastChart) forecastChart.destroy();
+        if (donutChart) donutChart.destroy();
+
+        const forecastEl = document.querySelector('#eo-forecast-chart');
+        if (forecastEl) {
+            forecastChart = new ApexCharts(forecastEl, {
+                chart: {
+                    type: 'area',
+                    height: 280,
+                    toolbar: { show: false },
+                    fontFamily: 'Plus Jakarta Sans, sans-serif',
+                    background: 'transparent'
                 },
-                x: {
-                    grid: { color: 'rgba(255, 255, 255, 0.1)' },
-                    ticks: { color: '#cbd5e1' }
-                }
-            }
-        }
-    });
-
-    // Pie Chart
-    const ctxPie = document.getElementById('pieChart').getContext('2d');
-
-    // Generate dynamic colors for pie chart
-    const pieColors = pieLabels.map((label, index) => {
-        if (label === 'No Expenses') return '#cccccc';
-        const hue = (index * 137.5) % 360; // Golden angle for distributed colors
-        return `hsl(${hue}, 70%, 60%)`;
-    });
-
-    new Chart(ctxPie, {
-        type: 'doughnut', // using doughnut for a more modern look
-        data: {
-            labels: pieLabels,
-            datasets: [{
-                data: pieValues,
-                backgroundColor: pieColors,
-                borderWidth: 1
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                title: { display: true, text: 'Expense Distribution - ' + readableMonth, color: '#f8fafc' },
-                legend: { position: 'right', labels: { color: '#cbd5e1' } }
-            }
-        }
-    });
-
-    // Forecast Line Chart
-    if (forecastDays && forecastDays.length > 0) {
-        const ctxForecast = document.getElementById('forecastChart').getContext('2d');
-        new Chart(ctxForecast, {
-            type: 'line',
-            data: {
-                labels: forecastDays,
-                datasets: [
-                    {
-                        label: 'Actual Spend',
-                        data: actualCumulative,
-                        borderColor: 'rgba(244, 67, 54, 1)',
-                        backgroundColor: 'rgba(244, 67, 54, 0.1)',
-                        borderWidth: 3,
-                        fill: true,
-                        tension: 0.4
-                    },
-                    {
-                        label: 'AI Projection',
-                        data: projectedCumulative,
-                        borderColor: 'rgba(56, 189, 248, 1)',
-                        borderWidth: 2,
-                        borderDash: [5, 5],
-                        fill: false,
-                        tension: 0.4,
-                        pointRadius: 0
+                theme: { mode: pal.isDark ? 'dark' : 'light' },
+                series: [
+                    { name: 'Actual Spend', data: actualCumulative },
+                    { name: 'AI Projection', data: projectedCumulative }
+                ],
+                colors: ['#4f46e5', '#059669'],
+                stroke: {
+                    width: [3, 2.5],
+                    curve: 'smooth',
+                    dashArray: [0, 6]
+                },
+                fill: {
+                    type: ['gradient', 'solid'],
+                    gradient: { shadeIntensity: 1, opacityFrom: 0.28, opacityTo: 0.02 },
+                    opacity: [1, 0]
+                },
+                dataLabels: { enabled: false },
+                xaxis: {
+                    categories: forecastDays,
+                    labels: { style: { colors: pal.textColor, fontSize: '11px' } },
+                    axisBorder: { show: false },
+                    axisTicks: { show: false }
+                },
+                yaxis: {
+                    labels: {
+                        style: { colors: pal.textColor, fontSize: '11px' },
+                        formatter: (val) => val == null ? '' : currencySym + Number(val).toLocaleString()
                     }
-                ]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { labels: { color: '#cbd5e1' } },
-                    tooltip: {
-                        callbacks: {
-                            label: function(context) {
-                                let label = context.dataset.label || '';
-                                if (label) label += ': ';
-                                if (context.parsed.y !== null) {
-                                    label += '₹ ' + context.parsed.y.toLocaleString('en-IN', {minimumFractionDigits: 2});
+                },
+                grid: { borderColor: pal.gridColor, strokeDashArray: 4 },
+                legend: { position: 'top', horizontalAlign: 'right', labels: { colors: pal.textColor } },
+                tooltip: {
+                    y: { formatter: (val) => val == null ? '—' : currencySym + Number(val).toLocaleString(undefined, { minimumFractionDigits: 2 }) }
+                }
+            });
+            forecastChart.render();
+        }
+
+        const donutEl = document.querySelector('#eo-donut-chart');
+        if (donutEl) {
+            const hasExpenses = !(pieLabels.length === 1 && pieLabels[0] === 'No Expenses');
+            donutChart = new ApexCharts(donutEl, {
+                chart: {
+                    type: 'donut',
+                    height: 270,
+                    fontFamily: 'Plus Jakarta Sans, sans-serif',
+                    background: 'transparent'
+                },
+                theme: { mode: pal.isDark ? 'dark' : 'light' },
+                labels: pieLabels,
+                series: pieValues,
+                colors: hasExpenses
+                    ? ['#4f46e5', '#059669', '#0ea5e9', '#f59e0b', '#e11d48', '#8b5cf6', '#14b8a6']
+                    : [pal.isDark ? '#1e293b' : '#e2e8f0'],
+                stroke: { colors: [pal.surface], width: 2 },
+                plotOptions: {
+                    pie: {
+                        donut: {
+                            size: '68%',
+                            labels: {
+                                show: true,
+                                total: {
+                                    show: true,
+                                    label: hasExpenses ? 'Total Spend' : 'No Spend',
+                                    color: pal.textColor,
+                                    formatter: () => hasExpenses ? currencySym + {{ total_expense | tojson }}.toLocaleString() : currencySym + '0'
                                 }
-                                return label;
                             }
                         }
                     }
                 },
-                scales: {
-                    y: {
-                        beginAtZero: true,
-                        grid: { color: 'rgba(255, 255, 255, 0.1)' },
-                        ticks: { color: '#cbd5e1' }
-                    },
-                    x: {
-                        grid: { color: 'rgba(255, 255, 255, 0.05)' },
-                        ticks: { color: '#cbd5e1' },
-                        title: { display: true, text: 'Day of the Month', color: '#64748b' }
-                    }
+                dataLabels: { enabled: false },
+                legend: { position: 'bottom', labels: { colors: pal.textColor }, fontSize: '12px' },
+                tooltip: {
+                    y: { formatter: (val) => hasExpenses ? currencySym + Number(val).toLocaleString(undefined, { minimumFractionDigits: 2 }) : 'No expenses' }
                 }
-            }
-        });
+            });
+            donutChart.render();
+        }
     }
-</script>
 
+    renderCharts();
+    window.addEventListener('eo-theme-changed', renderCharts);
+})();
+</script>
 {% endblock %}

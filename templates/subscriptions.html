@@ -1,76 +1,105 @@
 {% extends 'base.html' %}
+{% block title %}Subscriptions{% endblock %}
+
 {% block content %}
-
-
-
-
-<!-- Page Header -->
-<div class="page-header">
-    <h1><i class="fas fa-calendar-alt"></i> Recurring Subscriptions</h1>
-    <p class="page-subtitle">Manage your monthly recurring expenses</p>
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
+    <div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight" style="color: var(--text-primary);">Recurring Subscriptions</h1>
+        <p class="text-sm mt-1" style="color: var(--text-muted);">Fixed monthly bills automatically posted to your ledger on billing day.</p>
+    </div>
+    <a href="{{ url_for('add_subscription') }}" class="eo-btn-primary !text-xs w-full sm:w-auto">
+        <i data-lucide="plus" class="w-4 h-4"></i>
+        <span>Add Subscription</span>
+    </a>
 </div>
 
-<!-- Summary Card -->
-<div class="summary-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-bottom: 30px;">
-    <div class="card savings">
-        <h3><i class="fas fa-money-bill-wave"></i> Total Monthly Fixed Costs</h3>
-        <p>₹ {{ total_fixed }}</p>
+<div class="grid grid-cols-2 gap-3 sm:gap-4 mb-5">
+    <div class="eo-card p-4 sm:p-5 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+            <p class="text-[11px] sm:text-xs font-semibold uppercase tracking-wider truncate" style="color: var(--text-muted);">Monthly Fixed</p>
+            <p class="text-lg sm:text-2xl font-extrabold font-mono-num mt-1 truncate" style="color: var(--text-primary);">{{ currency_symbol }}{{ "{:,.2f}".format(total_fixed) }}</p>
+        </div>
+        <span class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 flex items-center justify-center shrink-0">
+            <i data-lucide="repeat" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+        </span>
     </div>
-    <div class="card expense">
-        <h3><i class="fas fa-list"></i> Active Subscriptions</h3>
-        <p>{{ subscriptions|length }}</p>
+
+    <div class="eo-card p-4 sm:p-5 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+            <p class="text-[11px] sm:text-xs font-semibold uppercase tracking-wider truncate" style="color: var(--text-muted);">Active Plans</p>
+            <p class="text-lg sm:text-2xl font-extrabold font-mono-num mt-1" style="color: var(--text-primary);">{{ subscriptions|length }}</p>
+        </div>
+        <span class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center shrink-0">
+            <i data-lucide="calendar-check" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+        </span>
     </div>
 </div>
 
-<!-- Subscriptions Card -->
-<div class="card">
-    <div class="card-header">
-        <h3><i class="fas fa-stream"></i> Your Subscriptions</h3>
-        <a class="btn btn-primary" href="{{ url_for('add_subscription') }}" style="margin-left: auto;">
-            <i class="fas fa-plus"></i> Add Subscription
-        </a>
-    </div>
-
+<div class="eo-card overflow-hidden">
     {% if subscriptions %}
-    <div class="table-container">
-        <table class="table">
+    <!-- Native Mobile Subscription Cards -->
+    <div class="md:hidden divide-y" style="border-color: var(--border-color);">
+        {% for sub in subscriptions %}
+        <div class="p-4 flex items-center justify-between gap-3" style="border-color: var(--border-color);">
+            <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                    <p class="text-sm font-bold truncate" style="color: var(--text-primary);">{{ sub.name }}</p>
+                    <span class="px-2 py-0.5 rounded-md text-[10px] font-mono-num font-semibold" style="background-color: var(--bg-subtle); color: var(--text-secondary);">Day {{ sub.billing_day }}</span>
+                </div>
+                <p class="text-xs mt-1" style="color: var(--text-muted);">
+                    {{ sub.category }} · {% if sub.last_processed_date %}Last: {{ sub.last_processed_date.strftime('%d %b') }}{% else %}Pending{% endif %}
+                </p>
+            </div>
+            <div class="text-right shrink-0">
+                <p class="text-sm font-extrabold font-mono-num text-rose-600">{{ currency_symbol }}{{ "{:,.2f}".format(sub.amount) }}</p>
+                <form action="{{ url_for('delete_subscription', id=sub.id) }}" method="POST" class="inline" onsubmit="return confirm('Cancel this recurring subscription?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="text-[11px] font-semibold text-rose-600 mt-1">Cancel</button>
+                </form>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+    <!-- Desktop Table -->
+    <div class="hidden md:block overflow-x-auto">
+        <table class="w-full text-left border-collapse">
             <thead>
-                <tr>
-                    <th><i class="fas fa-tag"></i> Name</th>
-                    <th><i class="fas fa-money-bill"></i> Amount</th>
-                    <th><i class="fas fa-folder"></i> Category</th>
-                    <th><i class="fas fa-calendar-days"></i> Billing Day</th>
-                    <th><i class="fas fa-clock"></i> Last Processed</th>
-                    <th style="text-align: center;"><i class="fas fa-cog"></i> Actions</th>
+                <tr class="border-b text-[11px] font-semibold uppercase tracking-wider"
+                    style="background-color: var(--bg-subtle); border-color: var(--border-color); color: var(--text-muted);">
+                    <th class="py-3 px-5">Service</th>
+                    <th class="py-3 px-5">Category</th>
+                    <th class="py-3 px-5">Billing Day</th>
+                    <th class="py-3 px-5">Last Processed</th>
+                    <th class="py-3 px-5 text-right">Amount</th>
+                    <th class="py-3 px-5 text-right">Action</th>
                 </tr>
             </thead>
-            <tbody>
+            <tbody class="divide-y text-sm" style="border-color: var(--border-color);">
                 {% for sub in subscriptions %}
-                <tr>
-                    <td>
-                        <strong>{{ sub.name }}</strong>
+                <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors" style="border-color: var(--border-color);">
+                    <td class="py-3.5 px-5 font-bold" style="color: var(--text-primary);">{{ sub.name }}</td>
+                    <td class="py-3.5 px-5">
+                        <span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">{{ sub.category }}</span>
                     </td>
-                    <td style="color: #ef4444; font-weight: 600;">₹ {{ "%.2f"|format(sub.amount) }}</td>
-                    <td>
-                        <span class="badge badge-info">{{ sub.category }}</span>
+                    <td class="py-3.5 px-5">
+                        <span class="px-2.5 py-1 rounded-lg text-xs font-mono-num font-semibold" style="background-color: var(--bg-subtle); color: var(--text-secondary);">Day {{ sub.billing_day }}</span>
                     </td>
-                    <td>
-                        <span style="background: #f1f5f9; padding: 6px 12px; border-radius: 6px; font-weight: 600;">
-                            {{ sub.billing_day }}
-                        </span>
-                    </td>
-                    <td>
+                    <td class="py-3.5 px-5 text-xs font-mono-num" style="color: var(--text-muted);">
                         {% if sub.last_processed_date %}
                             {{ sub.last_processed_date.strftime('%d %b %Y') }}
                         {% else %}
-                            <span class="badge badge-warning"><i class="fas fa-hourglass"></i> Pending</span>
+                            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">Pending</span>
                         {% endif %}
                     </td>
-                    <td style="text-align: center;">
-                        <form action="{{ url_for('delete_subscription', id=sub.id) }}" method="POST" style="display:inline;" 
-                              onsubmit="return confirm('Are you sure you want to cancel this subscription?');">
-                            <button type="submit" class="btn-icon btn-icon-danger" title="Delete subscription">
-                                <i class="fas fa-trash-alt" style="color: #ef4444;"></i>
+                    <td class="py-3.5 px-5 text-right font-mono-num font-bold text-rose-600">
+                        {{ currency_symbol }}{{ "{:,.2f}".format(sub.amount) }}
+                    </td>
+                    <td class="py-3.5 px-5 text-right">
+                        <form action="{{ url_for('delete_subscription', id=sub.id) }}" method="POST" class="inline" onsubmit="return confirm('Cancel this recurring subscription?');">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-500 hover:text-rose-600" title="Delete subscription">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
                             </button>
                         </form>
                     </td>
@@ -80,55 +109,12 @@
         </table>
     </div>
     {% else %}
-    <!-- Empty State -->
-    <div style="text-align: center; padding: 60px 20px;">
-        <i style="font-size: 64px; color: #cbd5e1; margin-bottom: 20px; display: block;">
-            <i class="fas fa-inbox"></i>
-        </i>
-        <p style="color: #64748b; margin-bottom: 20px; font-size: 16px;">
-            <strong>No active subscriptions</strong>
-        </p>
-        <p style="color: #cbd5e1; margin-bottom: 30px;">
-            Add your first subscription to start tracking recurring expenses
-        </p>
-        <a class="btn btn-primary" href="{{ url_for('add_subscription') }}">
-            <i class="fas fa-plus"></i> Add Your First Subscription
-        </a>
+    <div class="p-12 text-center">
+        <i data-lucide="repeat" class="w-10 h-10 mx-auto mb-3 opacity-35"></i>
+        <p class="text-sm font-semibold" style="color: var(--text-primary);">No recurring subscriptions</p>
+        <p class="text-xs mt-1 mb-4" style="color: var(--text-muted);">Track Netflix, Spotify, Rent, or SaaS tools automatically.</p>
+        <a href="{{ url_for('add_subscription') }}" class="eo-btn-primary !text-xs">Add First Subscription</a>
     </div>
     {% endif %}
 </div>
-
-<!-- Info Box -->
-<div style="margin-top: 30px; padding: 20px; background: rgba(99, 102, 241, 0.1); border-radius: 8px; border-left: 4px solid #6366f1;">
-    <h3 style="font-size: 14px; color: #6366f1; margin-bottom: 12px; font-weight: 600;">
-        <i class="fas fa-lightbulb"></i> Subscription Management Tips
-    </h3>
-    <ul style="font-size: 13px; color: #64748b; margin-left: 0; list-style: none; line-height: 1.8;">
-        <li><i class="fas fa-check" style="color: #6366f1; margin-right: 8px;"></i> Track all monthly recurring payments in one place</li>
-        <li><i class="fas fa-check" style="color: #6366f1; margin-right: 8px;"></i> Review subscriptions regularly to avoid unnecessary charges</li>
-        <li><i class="fas fa-check" style="color: #6366f1; margin-right: 8px;"></i> Set billing day date for accurate tracking</li>
-    </ul>
-</div>
-
-<style>
-    .btn-icon-danger {
-        width: 36px;
-        height: 36px;
-        padding: 6px;
-        border-radius: 6px;
-        background: rgba(239, 68, 68, 0.1);
-        border: none;
-        cursor: pointer;
-        transition: all 0.3s ease;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-    }
-
-    .btn-icon-danger:hover {
-        background: rgba(239, 68, 68, 0.2);
-        transform: scale(1.1);
-    }
-</style>
-
 {% endblock %}

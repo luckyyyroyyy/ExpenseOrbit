@@ -1,85 +1,75 @@
 {% extends 'base.html' %}
+{% block title %}Categories{% endblock %}
+
 {% block content %}
-
-
-<div class="page-header" style="margin-bottom: 30px;">
-    <h1><i class="fas fa-tags"></i> Manage Categories</h1>
-    <p class="page-subtitle">Add custom categories for your expenses and income.</p>
+<div class="mb-6">
+    <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight" style="color: var(--text-primary);">Categories</h1>
+    <p class="text-sm mt-1" style="color: var(--text-muted);">Organize your expenses and income sources with custom tags and colors.</p>
 </div>
 
-<!-- Add Category Form -->
-<div class="card" style="margin-bottom: 40px; border-top: 4px solid var(--primary);">
-    <h3><i class="fas fa-plus"></i> Create New Category</h3>
-    <form method="POST" action="/add_category" style="display: flex; gap: 15px; flex-wrap: wrap; align-items: flex-end; margin-top: 20px;">
-        
-        <div class="form-group" style="margin-bottom: 0; flex: 2; min-width: 200px;">
-            <label>Name</label>
-            <input type="text" name="name" required placeholder="e.g. Pet Supplies">
+<!-- Create Category Card -->
+<div class="eo-card p-6 mb-6">
+    <h2 class="text-sm font-bold uppercase tracking-wider mb-4" style="color: var(--text-muted);">Create New Category</h2>
+    <form method="POST" action="/add_category" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="lg:col-span-5">
+            <label class="block text-xs font-semibold mb-1.5" style="color: var(--text-secondary);">Name</label>
+            <input type="text" name="name" required placeholder="e.g. Pet Supplies" class="eo-input !py-2.5">
         </div>
 
-        <div class="form-group" style="margin-bottom: 0; flex: 1; min-width: 150px;">
-            <label>Type</label>
-            <select name="type" required>
+        <div class="lg:col-span-3">
+            <label class="block text-xs font-semibold mb-1.5" style="color: var(--text-secondary);">Type</label>
+            <select name="type" required class="eo-select !py-2.5">
                 <option value="Expense">Expense</option>
                 <option value="Income">Income</option>
             </select>
         </div>
 
-        <div class="form-group" style="margin-bottom: 0; flex: 1; min-width: 150px;">
-            <label>Icon (FontAwesome)</label>
-            <input type="text" name="icon" placeholder="fa-tag" value="fa-tag">
+        <div class="lg:col-span-2">
+            <label class="block text-xs font-semibold mb-1.5" style="color: var(--text-secondary);">Color</label>
+            <input type="color" name="color" value="#4f46e5" class="eo-input !p-1 !h-[42px] cursor-pointer">
         </div>
 
-        <div class="form-group" style="margin-bottom: 0; flex: 0.5; min-width: 80px;">
-            <label>Color</label>
-            <input type="color" name="color" value="#8b5cf6" style="padding: 2px; height: 50px; cursor: pointer; width: 100%;">
-        </div>
+        <input type="hidden" name="icon" value="fa-tag">
 
-        <button type="submit" class="btn" style="height: 50px;"><i class="fas fa-save"></i> Add</button>
+        <div class="lg:col-span-2">
+            <button type="submit" class="eo-btn-primary w-full !h-[42px]">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>Add</span>
+            </button>
+        </div>
     </form>
 </div>
 
-<!-- Existing Categories Grid -->
-<h3 style="margin-bottom: 20px;"><i class="fas fa-list"></i> Your Categories</h3>
-<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px;">
+<!-- Existing Categories -->
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
     {% for cat in categories %}
-    <div class="card" style="padding: 20px; border-left: 4px solid {{ cat.color }}; display: flex; justify-content: space-between; align-items: center;">
-        <div style="display: flex; align-items: center; gap: 15px;">
-            <div style="width: 45px; height: 45px; border-radius: 50%; background: {{ cat.color }}20; display: flex; align-items: center; justify-content: center; color: {{ cat.color }}; font-size: 1.2rem;">
-                <i class="fas {{ cat.icon }}"></i>
-            </div>
+    <div class="eo-card eo-card-hover p-4 flex items-center justify-between">
+        <div class="flex items-center gap-3.5">
+            <span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                  style="background-color: {{ cat.color }}18; color: {{ cat.color }};">
+                <span class="w-3.5 h-3.5 rounded-full" style="background-color: {{ cat.color }};"></span>
+            </span>
             <div>
-                <h4 style="margin: 0; font-size: 16px; color: var(--text-primary);">{{ cat.name }}</h4>
-                <small style="color: var(--text-muted); font-weight: 500;">{{ cat.type }}</small>
+                <h3 class="text-sm font-bold" style="color: var(--text-primary);">{{ cat.name }}</h3>
+                <span class="text-xs font-medium {% if cat.type == 'Income' %}text-emerald-600{% else %}text-slate-500{% endif %}">
+                    {{ cat.type }}
+                </span>
             </div>
         </div>
-        
-        <form method="POST" action="/delete_category/{{ cat.id }}" style="margin: 0;" onsubmit="return confirm('Delete this category?');">
-            <button type="submit" title="Delete Category" style="background: transparent; border: none; color: var(--danger); padding: 8px; cursor: pointer; border-radius: 50%; transition: background 0.2s ease;">
-                <i class="fas fa-trash"></i>
+
+        <form method="POST" action="/delete_category/{{ cat.id }}" onsubmit="return confirm('Delete this category?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600" title="Delete Category">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
             </button>
         </form>
     </div>
     {% else %}
-    <div style="grid-column: 1 / -1; text-align: center; padding: 40px; background: rgba(15, 23, 42, 0.4); border-radius: 12px; border: 1px dashed var(--border-color);">
-        <i class="fas fa-folder-open" style="font-size: 3rem; color: var(--text-muted); margin-bottom: 15px;"></i>
-        <p style="color: var(--text-secondary); font-size: 16px;">No custom categories found. Add one above!</p>
+    <div class="col-span-full eo-card p-10 text-center">
+        <p class="text-sm" style="color: var(--text-muted);">No categories found. Create one above.</p>
     </div>
     {% endfor %}
 </div>
-
-<!-- Quick CSS fix for inline form elements -->
-<style>
-    input[type="color"]::-webkit-color-swatch-wrapper {
-        padding: 0;
-    }
-    input[type="color"]::-webkit-color-swatch {
-        border: none;
-        border-radius: 4px;
-    }
-    form button[type="submit"].btn::before {
-        opacity: 0; /* Override generic float glow for inline buttons */
-    }
-</style>
-
 {% endblock %}

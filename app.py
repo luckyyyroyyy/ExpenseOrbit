@@ -1,69 +1,129 @@
-from flask import Flask, render_template, request, redirect, url_for, flash, send_file, session, make_response, send_from_directory, jsonify
+from flask import Flask, render_template, request, redirect, url_for, flash, send_file, session, make_response, send_from_directory, jsonify, abort
 import pytesseract
 from PIL import Image as PILImage
 import sys
 from flask_sqlalchemy import SQLAlchemy
+from flask_migrate import Migrate
+from flask_wtf.csrf import CSRFProtect, CSRFError
 from werkzeug.security import generate_password_hash, check_password_hash
-from datetime import datetime
+from werkzeug.middleware.proxy_fix import ProxyFix
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
+from urllib.parse import urlencode
+from datetime import datetime, timedelta
 from functools import wraps
+from xml.sax.saxutils import escape as xml_escape
+import requests
+import jwt
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib import pagesizes
 from reportlab.lib.units import inch
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.pdfbase import pdfmetrics
 from reportlab.lib.styles import ParagraphStyle
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+import calendar
 import os
-import time
 import re
 import csv
 import io
+import secrets
 
 app = Flask(__name__)
-app.secret_key = "secret_key"
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+
+IS_PRODUCTION = (
+    os.environ.get("FLASK_ENV", "").lower() == "production"
+    or os.environ.get("RENDER") is not None
+    or os.environ.get("RAILWAY_ENVIRONMENT") is not None
+)
+
+secret_key = os.environ.get("SECRET_KEY")
+if not secret_key:
+    if IS_PRODUCTION:
+        raise RuntimeError("SECRET_KEY environment variable must be set in production.")
+    secret_key = "dev-only-insecure-key-change-me"
+
+app.secret_key = secret_key
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_COOKIE_SECURE'] = (
+    os.environ.get("SESSION_COOKIE_SECURE", "").lower() == "true" or IS_PRODUCTION
+)
+app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024  # 5 MB upload limit
+
+csrf = CSRFProtect(app)
 
 if sys.platform == 'win32':
     # Try multiple common paths for Tesseract OCR on Windows
+    win_user = os.environ.get("USERNAME", "")
     possible_tesseract_paths = [
         r'C:\Program Files\Tesseract-OCR\tesseract.exe',
         r'C:\Program Files (x86)\Tesseract-OCR\tesseract.exe',
-        r'C:\Users\\' + os.getlogin() + r'\AppData\Local\Tesseract-OCR\tesseract.exe',
-        r'C:\Users\\' + os.getlogin() + r'\AppData\Local\Programs\Tesseract-OCR\tesseract.exe'
     ]
-    
+    if win_user:
+        possible_tesseract_paths.extend([
+            rf'C:\Users\{win_user}\AppData\Local\Tesseract-OCR\tesseract.exe',
+            rf'C:\Users\{win_user}\AppData\Local\Programs\Tesseract-OCR\tesseract.exe',
+        ])
+
     tesseract_found = False
     for path in possible_tesseract_paths:
         if os.path.exists(path):
             pytesseract.pytesseract.tesseract_cmd = path
             tesseract_found = True
             break
-    
+
     if not tesseract_found:
         # Fallback to 'tesseract' command if it's in the system PATH
         import subprocess
         try:
             subprocess.run(['tesseract', '--version'], capture_output=True, check=True)
-            # If no exception, it's in the path
         except (subprocess.CalledProcessError, FileNotFoundError):
-            # Not in path, we'll handle this in the OCR route
             pass
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///' + os.path.join(BASE_DIR, 'expenses.db')
+database_url = os.environ.get("DATABASE_URL", "").strip()
+if database_url.startswith("postgres://"):
+    database_url = database_url.replace("postgres://", "postgresql://", 1)
+
+app.config['SQLALCHEMY_DATABASE_URI'] = database_url or ('sqlite:///' + os.path.join(BASE_DIR, 'expenses.db'))
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 db = SQLAlchemy(app)
+migrate = Migrate(app, db)
+
+CURRENCY_MAP = {
+    'INR': '₹',
+    'USD': '$',
+    'EUR': '€',
+    'GBP': '£',
+}
 
 # ================= MODELS =================
 class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100))
     email = db.Column(db.String(120), unique=True)
-    password = db.Column(db.String(200))
+    password = db.Column(db.String(200), nullable=True)
+    currency = db.Column(db.String(10), default='INR')
+    sms_detector_enabled = db.Column(db.Boolean, default=False)
+    sms_webhook_token = db.Column(db.String(64), unique=True, nullable=True)
+    oauth_provider = db.Column(db.String(32), default='local')
+    oauth_sub = db.Column(db.String(200), nullable=True)
+
+class SmsEvent(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    raw_text = db.Column(db.Text)
+    tx_type = db.Column(db.String(20))  # 'debit' or 'credit'
+    amount = db.Column(db.Float)
+    counterparty = db.Column(db.String(120))
+    account_ref = db.Column(db.String(80))
+    payment_mode = db.Column(db.String(50))
+    category = db.Column(db.String(100))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
 
 class Expense(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -112,8 +172,52 @@ class SavingsGoal(db.Model):
     color = db.Column(db.String(20), default="#10b981")
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
 
+def _ensure_schema_columns():
+    """Safely add newly introduced columns on pre-existing databases."""
+    inspector = db.inspect(db.engine)
+    if 'user' in inspector.get_table_names():
+        columns = {col['name'] for col in inspector.get_columns('user')}
+        changed = False
+        if 'currency' not in columns:
+            db.session.execute(db.text("ALTER TABLE user ADD COLUMN currency VARCHAR(10) DEFAULT 'INR'"))
+            changed = True
+        if 'sms_detector_enabled' not in columns:
+            db.session.execute(db.text("ALTER TABLE user ADD COLUMN sms_detector_enabled BOOLEAN DEFAULT 0"))
+            changed = True
+        if 'sms_webhook_token' not in columns:
+            db.session.execute(db.text("ALTER TABLE user ADD COLUMN sms_webhook_token VARCHAR(64)"))
+            changed = True
+        if 'oauth_provider' not in columns:
+            db.session.execute(db.text("ALTER TABLE user ADD COLUMN oauth_provider VARCHAR(32) DEFAULT 'local'"))
+            changed = True
+        if 'oauth_sub' not in columns:
+            db.session.execute(db.text("ALTER TABLE user ADD COLUMN oauth_sub VARCHAR(200)"))
+            changed = True
+        if changed:
+            db.session.commit()
+
 with app.app_context():
     db.create_all()
+    _ensure_schema_columns()
+
+def get_user_currency():
+    code = session.get('user_currency')
+    if not code and 'user_id' in session:
+        user = db.session.get(User, session['user_id'])
+        code = (user.currency if user and user.currency else 'INR')
+        session['user_currency'] = code
+    code = code if code in CURRENCY_MAP else 'INR'
+    return code, CURRENCY_MAP[code]
+
+@app.context_processor
+def inject_globals():
+    code, symbol = get_user_currency()
+    return {
+        'currency_code': code,
+        'currency_symbol': symbol,
+        'currencies': CURRENCY_MAP,
+        'active_endpoint': request.endpoint or '',
+    }
 
 # ================= SEED DEFAULTS =================
 def seed_default_categories(user_id):
@@ -143,12 +247,28 @@ def seed_default_categories(user_id):
 
 # ================= DATE PARSER =================
 def parse_date(date_str):
+    if not date_str:
+        return datetime.today().date()
+    date_str = str(date_str).strip()
     for fmt in ('%Y-%m-%d', '%d-%m-%Y', '%m/%d/%Y', '%d/%m/%Y', '%Y/%m/%d', '%d-%b-%Y', '%d %b %Y', '%d-%B-%Y', '%d %B %Y', '%d/%b/%Y', '%b %d, %Y', '%B %d, %Y'):
         try:
-            return datetime.strptime(date_str, fmt)
+            return datetime.strptime(date_str, fmt).date()
         except ValueError:
             continue
-    return datetime.today()
+    return datetime.today().date()
+
+def parse_month_param(selected_month):
+    today = datetime.today()
+    if selected_month:
+        try:
+            parts = selected_month.strip().split('-')
+            if len(parts) == 2:
+                year, month = int(parts[0]), int(parts[1])
+                if 1900 <= year <= 2100 and 1 <= month <= 12:
+                    return year, month, f"{year}-{str(month).zfill(2)}"
+        except (ValueError, TypeError):
+            pass
+    return today.year, today.month, f"{today.year}-{str(today.month).zfill(2)}"
 
 # ================= AUTO-CATEGORIZATION =================
 def get_category_by_merchant(note):
@@ -170,6 +290,8 @@ def login_required(f):
     @wraps(f)
     def wrap(*args, **kwargs):
         if 'user_id' not in session:
+            if request.path.startswith('/api/') or request.path == '/scan_receipt' or request.is_json:
+                return jsonify({"success": False, "error": "Authentication required", "message": "Session expired. Please log in again."}), 401
             return redirect(url_for('login'))
         return f(*args, **kwargs)
     return wrap
@@ -179,7 +301,7 @@ def login_required(f):
 def register():
     if request.method == 'POST':
         name = request.form.get('name', '').strip()
-        email = request.form.get('email', '').strip()
+        email = request.form.get('email', '').strip().lower()
         password_raw = request.form.get('password', '')
 
         if not name or not email or not password_raw:
@@ -211,7 +333,7 @@ def register():
 @app.route('/login', methods=['GET','POST'])
 def login():
     if request.method == 'POST':
-        email = request.form.get('email', '').strip()
+        email = request.form.get('email', '').strip().lower()
         password = request.form.get('password', '')
         
         if not email or not password:
@@ -220,15 +342,158 @@ def login():
 
         user = User.query.filter_by(email=email).first()
 
-        if user and check_password_hash(user.password, password):
+        if user and not user.password:
+            flash("This account was created with Google. Please continue with Google.", "info")
+            return redirect(url_for('login'))
+
+        if user and user.password and check_password_hash(user.password, password):
             session['user_id'] = user.id
             session['user_name'] = user.name
+            session['user_currency'] = user.currency or 'INR'
             seed_default_categories(user.id)
             return redirect(url_for('index'))
 
         flash("Invalid email or password.", "danger")
 
     return render_template('login.html')
+
+# ================= GOOGLE OAUTH 2.0 / OIDC =================
+def _oauth_serializer():
+    return URLSafeTimedSerializer(app.secret_key, salt='eo-oauth-state')
+
+def _make_oauth_state(provider, nonce):
+    return _oauth_serializer().dumps({'p': provider, 'n': nonce, 'r': secrets.token_urlsafe(12)})
+
+def _verify_oauth_state(state_token, expected_provider):
+    try:
+        payload = _oauth_serializer().loads(state_token, max_age=600)
+        if payload.get('p') != expected_provider:
+            return None
+        return payload
+    except (BadSignature, SignatureExpired, Exception):
+        return None
+
+def _complete_oauth_login(provider, subject_id, email, full_name):
+    normalized_email = (email or '').strip().lower()
+    if not normalized_email:
+        flash("Your provider did not share an email address.", "danger")
+        return redirect(url_for('login'))
+
+    user = User.query.filter_by(oauth_provider=provider, oauth_sub=subject_id).first()
+    if not user:
+        user = User.query.filter_by(email=normalized_email).first()
+        if user:
+            user.oauth_provider = provider
+            user.oauth_sub = subject_id
+            if not user.name and full_name:
+                user.name = full_name
+            db.session.commit()
+        else:
+            display_name = (full_name or normalized_email.split('@')[0]).strip()[:100]
+            user = User(
+                name=display_name,
+                email=normalized_email,
+                password=None,
+                oauth_provider=provider,
+                oauth_sub=subject_id,
+            )
+            db.session.add(user)
+            db.session.commit()
+
+    seed_default_categories(user.id)
+    session['user_id'] = user.id
+    session['user_name'] = user.name
+    session['user_currency'] = user.currency or 'INR'
+    flash(f"Signed in with {provider.title()} as {user.name}.", "success")
+    return redirect(url_for('index'))
+
+@app.route('/auth/google')
+def auth_google():
+    client_id = os.environ.get('GOOGLE_CLIENT_ID', '').strip()
+    client_secret = os.environ.get('GOOGLE_CLIENT_SECRET', '').strip()
+    if not client_id or not client_secret:
+        flash("Google Sign-In is not configured on this server yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to enable it.", "warning")
+        return redirect(request.referrer or url_for('login'))
+
+    nonce = secrets.token_urlsafe(24)
+    state = _make_oauth_state('google', nonce)
+    session['oauth_google_nonce'] = nonce
+
+    params = urlencode({
+        'client_id': client_id,
+        'redirect_uri': url_for('auth_google_callback', _external=True),
+        'response_type': 'code',
+        'scope': 'openid email profile',
+        'state': state,
+        'nonce': nonce,
+        'prompt': 'select_account',
+    })
+    return redirect(f"https://accounts.google.com/o/oauth2/v2/auth?{params}")
+
+@app.route('/auth/google/callback')
+def auth_google_callback():
+    if request.args.get('error'):
+        flash("Google sign-in was cancelled or denied.", "warning")
+        return redirect(url_for('login'))
+
+    state = request.args.get('state', '')
+    code = request.args.get('code', '')
+    state_payload = _verify_oauth_state(state, 'google')
+    if not state_payload or not code:
+        flash("Invalid or expired Google sign-in session. Please try again.", "danger")
+        return redirect(url_for('login'))
+
+    client_id = os.environ.get('GOOGLE_CLIENT_ID', '').strip()
+    client_secret = os.environ.get('GOOGLE_CLIENT_SECRET', '').strip()
+    if not client_id or not client_secret:
+        flash("Google Sign-In is not configured.", "warning")
+        return redirect(url_for('login'))
+
+    try:
+        token_res = requests.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                'code': code,
+                'client_id': client_id,
+                'client_secret': client_secret,
+                'redirect_uri': url_for('auth_google_callback', _external=True),
+                'grant_type': 'authorization_code',
+            },
+            timeout=10,
+        )
+        token_data = token_res.json()
+        id_token_str = token_data.get('id_token')
+        if not token_res.ok or not id_token_str:
+            flash("Could not verify Google login token.", "danger")
+            return redirect(url_for('login'))
+
+        jwks_client = jwt.PyJWKClient("https://www.googleapis.com/oauth2/v3/certs")
+        signing_key = jwks_client.get_signing_key_from_jwt(id_token_str)
+        claims = jwt.decode(
+            id_token_str,
+            signing_key.key,
+            algorithms=["RS256"],
+            audience=client_id,
+            issuer=["https://accounts.google.com", "accounts.google.com"],
+        )
+        expected_nonce = session.pop('oauth_google_nonce', None) or state_payload.get('n')
+        if claims.get('nonce') != expected_nonce:
+            flash("Google token nonce mismatch.", "danger")
+            return redirect(url_for('login'))
+        if not claims.get('email_verified', False):
+            flash("Please verify your Google email address before signing in.", "warning")
+            return redirect(url_for('login'))
+
+        return _complete_oauth_login(
+            'google',
+            claims.get('sub'),
+            claims.get('email'),
+            claims.get('name') or claims.get('given_name'),
+        )
+    except Exception:
+        app.logger.exception("Google OAuth callback error")
+        flash("Google sign-in failed. Please try again.", "danger")
+        return redirect(url_for('login'))
 
 # ================= LOGOUT =================
 @app.route('/logout')
@@ -253,23 +518,18 @@ def index():
         
 
     # Get selected month from URL (default = current month)
-    selected_month = request.args.get('month')
-
     today = datetime.today()
-    if selected_month:
-        year, month = map(int, selected_month.split('-'))
-    else:
-        year = today.year
-        month = today.month
-        selected_month = f"{year}-{str(month).zfill(2)}"
+    year, month, selected_month = parse_month_param(request.args.get('month'))
 
     # ================= AUTO-PROCESS SUBSCRIPTIONS =================
     subscriptions = Subscription.query.filter_by(user_id=user_id).all()
+    _, last_day_of_current_month = calendar.monthrange(today.year, today.month)
     
     new_expenses_added = False
     for sub in subscriptions:
+        effective_billing_day = min(max(1, sub.billing_day), last_day_of_current_month)
         # Check if the billing day has arrived for the current month
-        if today.day >= sub.billing_day:
+        if today.day >= effective_billing_day:
             # Check if it was already processed *this* month and year
             already_processed_this_month = False
             if sub.last_processed_date:
@@ -278,7 +538,7 @@ def index():
             
             if not already_processed_this_month:
                 # Create the auto-expense
-                expense_date = datetime(today.year, today.month, sub.billing_day).date()
+                expense_date = datetime(today.year, today.month, effective_billing_day).date()
                 new_expense = Expense(
                     amount=sub.amount,
                     category=sub.category,
@@ -419,6 +679,16 @@ def index():
         db.extract('month', Expense.expense_date) == prev_month
     ).all()
     prev_total_expense = sum(e.amount for e in prev_expenses)
+
+    prev_incomes = Income.query.filter(
+        Income.user_id == user_id,
+        db.extract('year', Income.income_date) == prev_year,
+        db.extract('month', Income.income_date) == prev_month
+    ).all()
+    prev_total_income = sum(i.amount for i in prev_incomes)
+
+    expense_delta_pct = round(((total_expense - prev_total_expense) / prev_total_expense) * 100, 1) if prev_total_expense > 0 else None
+    income_delta_pct = round(((total_income - prev_total_income) / prev_total_income) * 100, 1) if prev_total_income > 0 else None
     
     if prev_total_expense > 0:
         diff = total_expense - prev_total_expense
@@ -435,7 +705,6 @@ def index():
             })
 
     # ================= FORECASTING (PREDICTIVE AI) =================
-    import calendar
     _, days_in_month = calendar.monthrange(year, month)
     forecast_days = list(range(1, days_in_month + 1))
     
@@ -471,10 +740,11 @@ def index():
             project_val = daily_rate * d
             projected_cumulative.append(round(project_val, 2))
 
+    _, currency_symbol = get_user_currency()
     if current_day < days_in_month:
         insights.insert(0, {
             "type": "info",
-            "message": f"📈 AI Forecast: Moving at your current daily rate, you are projected to spend ₹{projected_total:,.2f} by the end of this month."
+            "message": f"AI Forecast: At your current daily pace, projected month-end spend is {currency_symbol}{projected_total:,.2f}."
         })
 
     # ================= CHART DATA PREPARATION =================
@@ -490,8 +760,6 @@ def index():
     pie_labels = list(category_totals.keys()) if category_totals else ['No Expenses']
     pie_values = list(category_totals.values()) if category_totals else [1]
     # ================= GAMIFICATION (STREAKS & BADGES) =================
-    from datetime import timedelta
-    
     all_user_expenses = Expense.query.filter_by(user_id=user_id).all()
     unique_dates = sorted(list(set([e.expense_date for e in all_user_expenses])), reverse=True)
     
@@ -543,14 +811,41 @@ def index():
             "color": "#ef4444",
             "desc": "Logged expenses consistently"
         })
+
+    # Recent combined transactions (top 8 for the selected month)
+    recent_transactions = []
+    for e in expenses:
+        recent_transactions.append({
+            "id": e.id,
+            "kind": "expense",
+            "date": e.expense_date,
+            "category": e.category,
+            "note": e.note or "Expense",
+            "amount": e.amount
+        })
+    for inc in incomes:
+        recent_transactions.append({
+            "id": inc.id,
+            "kind": "income",
+            "date": inc.income_date,
+            "category": inc.source,
+            "note": "Income",
+            "amount": inc.amount
+        })
+    recent_transactions.sort(key=lambda x: (x["date"], x["id"]), reverse=True)
+    recent_transactions = recent_transactions[:8]
         
     return render_template(
         'dashboard.html',
         expenses=expenses,
+        incomes=incomes,
+        recent_transactions=recent_transactions,
         total_income=total_income,
         total_expense=total_expense,
         savings=savings,
         score=score,
+        expense_delta_pct=expense_delta_pct,
+        income_delta_pct=income_delta_pct,
         budget_data=budget_data,
         selected_month=selected_month,
         readable_month=readable_month,
@@ -568,65 +863,143 @@ def index():
 
 # ================= SMART SMS PARSER =================
 def parse_sms(sms_text):
+    text = (sms_text or "").strip()
     amount = 0.0
-    amount_match = re.search(r'(?:Rs\.?|INR|₹)\s*([\d,]+\.?\d*)', sms_text, re.IGNORECASE)
+    amount_match = re.search(r'(?:Rs\.?|INR|₹|\$|€|£)\s*([\d,]+\.?\d*)', text, re.IGNORECASE)
     if amount_match:
-        amount = float(amount_match.group(1).replace(',', ''))
-        
+        try:
+            amount = float(amount_match.group(1).replace(',', ''))
+        except ValueError:
+            amount = 0.0
+
+    is_credit = bool(
+        re.search(r'\b(credited|received|deposited|refund|cashback|cr)\b', text, re.IGNORECASE)
+        and not re.search(r'\b(debited|spent|paid|withdrawn|charged|sent)\b', text, re.IGNORECASE)
+    )
+    tx_type = "credit" if is_credit else "debit"
+
+    account_match = re.search(r'((?:A/C|Ac|Account|Card)\s*(?:no\.?\s*)?[X*\dx]{2,12})', text, re.IGNORECASE)
+    account_ref = account_match.group(1).strip() if account_match else "Bank/UPI"
+
     merchant = "Unknown"
-    # Matches letters/numbers after "to" or "at" until "on", "via", reaching end, or a period
-    merchant_match = re.search(r'(?:to|at)\s+([A-Za-z0-9\s]+?)(?:\bon\b|\bvia\b|\.|$)', sms_text, re.IGNORECASE)
-    if merchant_match:
-        merchant = merchant_match.group(1).strip()
-        
+    if tx_type == "credit":
+        credit_match = re.search(
+            r'(?:from|by)\s+([A-Za-z0-9\s&._-]+?)(?:\s+(?:on|via|to|into|ref|upi|avl|bal)\b|\.|$)',
+            text,
+            re.IGNORECASE,
+        )
+        if credit_match:
+            merchant = credit_match.group(1).strip()
+        elif re.search(r'\bsalary\b', text, re.IGNORECASE):
+            merchant = "Salary"
+        elif re.search(r'\brefund\b', text, re.IGNORECASE):
+            merchant = "Merchant Refund"
+    else:
+        merchant_match = re.search(
+            r'(?:to|at|towards)\s+([A-Za-z0-9\s]+?)(?:\bon\b|\bvia\b|\bfrom\b|\.|$)',
+            text,
+            re.IGNORECASE,
+        )
+        if merchant_match:
+            merchant = merchant_match.group(1).strip()
+
     payment_mode = "Unknown"
-    if re.search(r'upi', sms_text, re.IGNORECASE):
+    if re.search(r'upi', text, re.IGNORECASE):
         payment_mode = "UPI"
-    elif re.search(r'card', sms_text, re.IGNORECASE):
+    elif re.search(r'card', text, re.IGNORECASE):
         payment_mode = "Card"
-    elif re.search(r'netbanking', sms_text, re.IGNORECASE):
+    elif re.search(r'netbanking|neft|imps|rtgs', text, re.IGNORECASE):
         payment_mode = "NetBanking"
-        
-    category = "Others"
+
     merchant_lower = merchant.lower()
-    if any(m in merchant_lower for m in ['swiggy', 'zomato', 'mcdonalds', 'kfc', 'starbucks']):
-        category = "Food"
-    elif any(m in merchant_lower for m in ['uber', 'ola', 'rapido', 'irctc', 'makemytrip', 'redbus']):
-        category = "Travel"
-    elif any(m in merchant_lower for m in ['amazon', 'flipkart', 'myntra', 'ajio', 'blinkit', 'zepto', 'instamart']):
-        category = "Shopping"
-    elif any(m in merchant_lower for m in ['netflix', 'spotify', 'hotstar', 'prime', 'bookmyshow', 'pvr']):
-        category = "Entertainment"
-    elif any(m in merchant_lower for m in ['jio', 'airtel', 'vodafone', 'bescom']):
-        category = "Bills"
-        
+    text_lower = text.lower()
+    if tx_type == "credit":
+        if "salary" in text_lower or "payroll" in text_lower:
+            category = "Salary"
+        elif any(k in text_lower for k in ("freelance", "upwork", "fiverr", "client")):
+            category = "Freelance"
+        elif any(k in text_lower for k in ("refund", "cashback", "reversal")):
+            category = "Refund"
+        else:
+            category = "Other Income"
+    else:
+        category = "Others"
+        if any(m in merchant_lower for m in ['swiggy', 'zomato', 'mcdonalds', 'kfc', 'starbucks']):
+            category = "Food"
+        elif any(m in merchant_lower for m in ['uber', 'ola', 'rapido', 'irctc', 'makemytrip', 'redbus']):
+            category = "Travel"
+        elif any(m in merchant_lower for m in ['amazon', 'flipkart', 'myntra', 'ajio', 'blinkit', 'zepto', 'instamart']):
+            category = "Shopping"
+        elif any(m in merchant_lower for m in ['netflix', 'spotify', 'hotstar', 'prime', 'bookmyshow', 'pvr']):
+            category = "Entertainment"
+        elif any(m in merchant_lower for m in ['jio', 'airtel', 'vodafone', 'bescom']):
+            category = "Bills"
+
     return {
+        "tx_type": tx_type,
         "amount": amount,
         "merchant": merchant,
+        "counterparty": merchant,
+        "account_ref": account_ref,
         "category": category,
         "payment_mode": payment_mode
     }
+
+def record_sms_transaction(user, sms_text):
+    parsed = parse_sms(sms_text)
+    if parsed["amount"] <= 0:
+        return False, "Could not detect a valid transaction amount from the SMS.", None
+
+    today_date = datetime.today().date()
+    if parsed["tx_type"] == "credit":
+        source_label = parsed["counterparty"] if parsed["counterparty"] != "Unknown" else parsed["category"]
+        entry = Income(
+            source=source_label,
+            amount=parsed["amount"],
+            income_date=today_date,
+            user_id=user.id
+        )
+    else:
+        note = f"SMS Debit ({parsed['account_ref']}) to {parsed['counterparty']} via {parsed['payment_mode']}"
+        entry = Expense(
+            amount=parsed["amount"],
+            category=parsed["category"],
+            note=note,
+            expense_date=today_date,
+            user_id=user.id
+        )
+
+    sms_log = SmsEvent(
+        raw_text=sms_text[:1000],
+        tx_type=parsed["tx_type"],
+        amount=parsed["amount"],
+        counterparty=parsed["counterparty"],
+        account_ref=parsed["account_ref"],
+        payment_mode=parsed["payment_mode"],
+        category=parsed["category"],
+        user_id=user.id
+    )
+    db.session.add(entry)
+    db.session.add(sms_log)
+    db.session.commit()
+    return True, parsed, sms_log
 
 # ================= ADD AUTO EXPENSE =================
 @app.route('/add_auto_expense', methods=['GET', 'POST'])
 @login_required
 def add_auto_expense():
     if request.method == 'POST':
-        sms_text = request.form['sms_text']
-        parsed_data = parse_sms(sms_text)
-        
-        if parsed_data["amount"] > 0:
-            note = f"Auto-added from SMS. Merchant: {parsed_data['merchant']}, Mode: {parsed_data['payment_mode']}"
-            expense = Expense(
-                amount=parsed_data["amount"],
-                category=parsed_data["category"],
-                note=note,
-                expense_date=datetime.today().date(),
-                user_id=session['user_id']
-            )
-            db.session.add(expense)
-            db.session.commit()
-            flash(f"Auto-added: ₹{parsed_data['amount']} at {parsed_data['merchant']} ({parsed_data['category']})", "success")
+        sms_text = request.form.get('sms_text', '').strip()
+        if not sms_text:
+            flash("Please paste a transaction SMS.", "warning")
+            return redirect(url_for('add_auto_expense'))
+
+        user = db.session.get(User, session['user_id'])
+        ok, result, _ = record_sms_transaction(user, sms_text)
+        if ok:
+            _, currency_symbol = get_user_currency()
+            direction = "Credited from" if result["tx_type"] == "credit" else "Debited to"
+            flash(f"SMS logged ({result['tx_type'].upper()}): {currency_symbol}{result['amount']:,.2f} {direction} {result['counterparty']}", "success")
         else:
             flash("Could not detect an amount from the SMS. Please try again or add manually.", "warning")
             
@@ -638,27 +1011,226 @@ def add_auto_expense():
 @app.route('/api/add', methods=['POST'])
 @login_required
 def api_add_expense():
-    data = request.get_json()
+    data = request.get_json(silent=True)
     if not data:
         return jsonify({"success": False, "message": "No data provided"}), 400
         
     try:
         amount = float(data.get('amount', 0))
-        if amount <= 0:
-            raise ValueError
+        category = str(data.get('category', '')).strip()
+        if amount <= 0 or not category:
+            return jsonify({"success": False, "message": "Valid positive amount and category are required."}), 400
             
         expense = Expense(
             amount=amount,
-            category=data.get('category', ''),
-            note=data.get('note', ''),
+            category=category,
+            note=str(data.get('note', '')).strip(),
             expense_date=parse_date(data.get('date', '')),
             user_id=session['user_id']
         )
         db.session.add(expense)
         db.session.commit()
         return jsonify({"success": True, "message": "Expense synced successfully!"})
-    except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 400
+    except (ValueError, TypeError):
+        return jsonify({"success": False, "message": "Invalid expense payload."}), 400
+
+# ================= NATURAL-LANGUAGE QUICK ADD (Ctrl+K) =================
+def parse_quick_command(raw_text, user_id):
+    text = (raw_text or "").strip()
+    if not text:
+        return None
+
+    amount_match = re.search(r'(?:^|\s)[+\-₹$€£]?\s*([\d,]+(?:\.\d{1,2})?)', text)
+    if not amount_match:
+        return None
+
+    try:
+        amount = float(amount_match.group(1).replace(',', ''))
+    except ValueError:
+        return None
+
+    if amount <= 0:
+        return None
+
+    lower = text.lower()
+    entry_date = datetime.today().date()
+    if re.search(r'\byesterday\b', lower):
+        entry_date = entry_date - timedelta(days=1)
+
+    is_income = bool(text.strip().startswith('+') or re.search(r'\b(income|salary|freelance|bonus|dividend|refund|received)\b', lower))
+    kind = 'income' if is_income else 'expense'
+
+    user_cats = Category.query.filter_by(user_id=user_id, type='Income' if is_income else 'Expense').all()
+    matched_cat = None
+    for cat in user_cats:
+        if re.search(rf'\b{re.escape(cat.name.lower())}\b', lower):
+            matched_cat = cat.name
+            break
+
+    cleaned = text
+    cleaned = re.sub(r'[+\-₹$€£]?\s*[\d,]+(?:\.\d{1,2})?', '', cleaned, count=1)
+    cleaned = re.sub(r'\b(today|yesterday|income|expense)\b', '', cleaned, flags=re.IGNORECASE)
+    note = re.sub(r'\s+', ' ', cleaned).strip(" -–,")
+
+    if not matched_cat:
+        if is_income:
+            matched_cat = 'Salary' if 'salary' in lower else ('Freelance' if 'freelance' in lower else 'Other Income')
+        else:
+            inferred = get_category_by_merchant(text)
+            if inferred == 'Other':
+                sms_cat = parse_sms(text).get('category', 'Other')
+                inferred = 'Transport' if sms_cat == 'Travel' else ('Utilities' if sms_cat == 'Bills' else ('Other' if sms_cat == 'Others' else sms_cat))
+            matched_cat = inferred
+
+    return {
+        "kind": kind,
+        "amount": amount,
+        "category": matched_cat,
+        "note": note or matched_cat,
+        "date": entry_date
+    }
+
+@app.route('/api/quick_add', methods=['POST'])
+@login_required
+def api_quick_add():
+    data = request.get_json(silent=True) or {}
+    parsed = parse_quick_command(data.get('text', ''), session['user_id'])
+    if not parsed:
+        return jsonify({
+            "success": False,
+            "message": "Try e.g. '450 Swiggy food today' or '25000 Salary income'."
+        }), 400
+
+    if parsed['kind'] == 'income':
+        item = Income(
+            source=parsed['category'],
+            amount=parsed['amount'],
+            income_date=parsed['date'],
+            user_id=session['user_id']
+        )
+    else:
+        item = Expense(
+            amount=parsed['amount'],
+            category=parsed['category'],
+            note=parsed['note'],
+            expense_date=parsed['date'],
+            user_id=session['user_id']
+        )
+
+    db.session.add(item)
+    db.session.commit()
+    _, symbol = get_user_currency()
+    return jsonify({
+        "success": True,
+        "kind": parsed['kind'],
+        "amount": parsed['amount'],
+        "category": parsed['category'],
+        "note": parsed['note'],
+        "date": parsed['date'].strftime('%Y-%m-%d'),
+        "message": f"Added {parsed['kind']}: {symbol}{parsed['amount']:,.2f} ({parsed['category']})"
+    })
+
+# ================= UNIFIED TRANSACTIONS LEDGER =================
+@app.route('/transactions')
+@login_required
+def transactions():
+    user_id = session['user_id']
+    q = request.args.get('q', '').strip().lower()
+    tx_type = request.args.get('type', 'all').lower()
+    category_filter = request.args.get('category', '').strip()
+    month_param = request.args.get('month', 'all').strip()
+    try:
+        page = max(1, int(request.args.get('page', 1)))
+    except ValueError:
+        page = 1
+
+    per_page = 15
+    exp_query = Expense.query.filter_by(user_id=user_id)
+    inc_query = Income.query.filter_by(user_id=user_id)
+
+    if month_param and month_param != 'all':
+        try:
+            parts = month_param.split('-')
+            if len(parts) == 2:
+                y, m = int(parts[0]), int(parts[1])
+                if 1900 <= y <= 2100 and 1 <= m <= 12:
+                    exp_query = exp_query.filter(
+                        db.extract('year', Expense.expense_date) == y,
+                        db.extract('month', Expense.expense_date) == m
+                    )
+                    inc_query = inc_query.filter(
+                        db.extract('year', Income.income_date) == y,
+                        db.extract('month', Income.income_date) == m
+                    )
+        except (ValueError, TypeError):
+            month_param = 'all'
+
+    items = []
+    if tx_type in ('all', 'expense'):
+        for e in exp_query.all():
+            if category_filter and e.category != category_filter:
+                continue
+            if q and q not in (e.category or '').lower() and q not in (e.note or '').lower():
+                continue
+            items.append({
+                "id": e.id,
+                "kind": "expense",
+                "date": e.expense_date,
+                "category": e.category,
+                "note": e.note or "—",
+                "amount": e.amount
+            })
+
+    if tx_type in ('all', 'income'):
+        for inc in inc_query.all():
+            if category_filter and inc.source != category_filter:
+                continue
+            if q and q not in (inc.source or '').lower() and q not in 'income':
+                continue
+            items.append({
+                "id": inc.id,
+                "kind": "income",
+                "date": inc.income_date,
+                "category": inc.source,
+                "note": "Income credit",
+                "amount": inc.amount
+            })
+
+    items.sort(key=lambda x: (x["date"], x["id"]), reverse=True)
+
+    filtered_income = sum(i["amount"] for i in items if i["kind"] == "income")
+    filtered_expense = sum(i["amount"] for i in items if i["kind"] == "expense")
+    filtered_net = filtered_income - filtered_expense
+
+    total_count = len(items)
+    total_pages = max(1, (total_count + per_page - 1) // per_page)
+    page = min(page, total_pages)
+    start = (page - 1) * per_page
+    paginated_items = items[start:start + per_page]
+
+    all_categories = sorted({
+        c.name for c in Category.query.filter_by(user_id=user_id).all()
+    })
+
+    context = dict(
+        transactions=paginated_items,
+        total_count=total_count,
+        filtered_income=filtered_income,
+        filtered_expense=filtered_expense,
+        filtered_net=filtered_net,
+        q=request.args.get('q', ''),
+        tx_type=tx_type,
+        category_filter=category_filter,
+        month_param=month_param,
+        page=page,
+        total_pages=total_pages,
+        all_categories=all_categories,
+    )
+
+    if request.headers.get('HX-Request') == 'true':
+        return render_template('partials/transactions_table.html', **context)
+
+    return render_template('transactions.html', **context)
 
 # ================= ADD EXPENSE =================
 @app.route('/add', methods=['GET','POST'])
@@ -701,7 +1273,7 @@ def add_expense():
 @app.route('/edit/<int:id>', methods=['GET','POST'])
 @login_required
 def edit_expense(id):
-    expense = Expense.query.get_or_404(id)
+    expense = Expense.query.filter_by(id=id, user_id=session['user_id']).first_or_404()
 
     if request.method == 'POST':
         amount_raw = request.form.get('amount', '')
@@ -767,6 +1339,48 @@ def add_income():
     categories = Category.query.filter_by(user_id=session['user_id'], type='Income').all()    
     return render_template('add_income.html', categories=categories)
 
+# ================= EDIT & DELETE INCOME =================
+@app.route('/edit_income/<int:id>', methods=['GET', 'POST'])
+@login_required
+def edit_income(id):
+    income = Income.query.filter_by(id=id, user_id=session['user_id']).first_or_404()
+
+    if request.method == 'POST':
+        source = request.form.get('source', '').strip()
+        amount_raw = request.form.get('amount', '')
+        date_raw = request.form.get('date', '')
+
+        if not source or not amount_raw or not date_raw:
+            flash("Source, Amount, and Date are required.", "warning")
+            return redirect(url_for('edit_income', id=id))
+
+        try:
+            amount = float(amount_raw)
+            if amount <= 0:
+                raise ValueError
+        except ValueError:
+            flash("Please enter a valid positive amount.", "danger")
+            return redirect(url_for('edit_income', id=id))
+
+        income.source = source
+        income.amount = amount
+        income.income_date = parse_date(date_raw)
+        db.session.commit()
+        flash("Income updated successfully", "success")
+        return redirect(url_for('transactions'))
+
+    categories = Category.query.filter_by(user_id=session['user_id'], type='Income').all()
+    return render_template('edit_income.html', income=income, categories=categories)
+
+@app.route('/delete_income/<int:id>', methods=['POST'])
+@login_required
+def delete_income(id):
+    income = Income.query.filter_by(id=id, user_id=session['user_id']).first_or_404()
+    db.session.delete(income)
+    db.session.commit()
+    flash("Income deleted successfully", "success")
+    return redirect(request.referrer or url_for('transactions'))
+
 # ================= SET BUDGET =================
 @app.route('/set_budget', methods=['GET','POST'])
 @login_required
@@ -813,26 +1427,18 @@ def set_budget():
 @app.route('/delete/<int:id>', methods=['POST'])
 @login_required
 def delete_expense(id):
-    expense = Expense.query.get_or_404(id)
+    expense = Expense.query.filter_by(id=id, user_id=session['user_id']).first_or_404()
     db.session.delete(expense)
     db.session.commit()
     flash("Expense deleted successfully", "success")
     return redirect(url_for('index'))
 
-    # ================= PDF REPORT =================
 # ================= EXPORT TO CSV =================
 @app.route('/export/csv')
 @login_required
 def export_csv():
     user_id = session['user_id']
-    selected_month = request.args.get('month')
-    today = datetime.today()
-    
-    if selected_month:
-        year, month = map(int, selected_month.split('-'))
-    else:
-        year = today.year
-        month = today.month
+    year, month, _ = parse_month_param(request.args.get('month'))
 
     expenses = Expense.query.filter(
         Expense.user_id == user_id,
@@ -879,7 +1485,6 @@ def report_page():
     
     # Monthly aggregations for charts (last 6 months)
     from dateutil.relativedelta import relativedelta
-    import calendar
     
     months_labels = []
     income_data = []
@@ -925,12 +1530,7 @@ def download_report():
     user_id = session['user_id']
 
     today = datetime.today()
-    selected_month = request.args.get('month')
-    if selected_month:
-        year, month = map(int, selected_month.split('-'))
-    else:
-        year = today.year
-        month = today.month
+    year, month, _ = parse_month_param(request.args.get('month'))
 
     expenses = Expense.query.filter(
         Expense.user_id == user_id,
@@ -952,76 +1552,79 @@ def download_report():
     if total_income > 0:
         savings_ratio = (savings / total_income) * 100
         if savings_ratio >= 30:
-            score = "Excellent 🟢"
+            score = "Excellent"
         elif savings_ratio >= 15:
-            score = "Good 🟡"
+            score = "Good"
         elif savings_ratio >= 5:
-            score = "Average 🟠"
+            score = "Average"
         else:
-            score = "Poor 🔴"
+            score = "Poor"
     else:
         score = "No Income Data"
 
-    # ================= CREATE CHARTS =================
+    # ================= CREATE CHARTS IN MEMORY =================
+    pie_buf = io.BytesIO()
+    line_buf = io.BytesIO() if expenses else None
 
-    # 1️⃣ Pie Chart (Category Breakdown)
-    category_totals = {}
-    for e in expenses:
-        category_totals[e.category] = category_totals.get(e.category, 0) + e.amount
+    try:
+        # 1️⃣ Pie Chart (Category Breakdown)
+        category_totals = {}
+        for e in expenses:
+            category_totals[e.category] = category_totals.get(e.category, 0) + e.amount
 
-    plt.figure(figsize=(4, 4))
-    colors_list = ['#8b5cf6', '#ec4899', '#10b981', '#0ea5e9', '#f59e0b']
-    if category_totals:
-        plt.pie(category_totals.values(), labels=category_totals.keys(), autopct='%1.1f%%', colors=colors_list, wedgeprops={'edgecolor': 'white', 'linewidth': 1.5})
-    else:
-        plt.pie([1], labels=['No Expenses'], colors=['#f1f5f9'])
-        
-    plt.title("Expense Distribution", fontsize=14, color="#1e293b", pad=15)
-    pie_path = "pie_chart.png"
-    plt.savefig(pie_path, bbox_inches='tight', transparent=True)
-    plt.close()
+        plt.figure(figsize=(4, 4))
+        colors_list = ['#8b5cf6', '#ec4899', '#10b981', '#0ea5e9', '#f59e0b']
+        if category_totals:
+            plt.pie(category_totals.values(), labels=category_totals.keys(), autopct='%1.1f%%', colors=colors_list, wedgeprops={'edgecolor': 'white', 'linewidth': 1.5})
+        else:
+            plt.pie([1], labels=['No Expenses'], colors=['#f1f5f9'])
 
-    # 2️⃣ Line Chart (Expense Trend)
-    line_path = "line_chart.png"
-    if expenses:
-        dates = [e.expense_date.strftime('%d %b') for e in expenses]
-        amounts = [e.amount for e in expenses]
-
-        plt.figure(figsize=(5.5, 3))
-        ax = plt.gca()
-        ax.spines['top'].set_visible(False)
-        ax.spines['right'].set_visible(False)
-        ax.spines['left'].set_color('#cbd5e1')
-        ax.spines['bottom'].set_color('#cbd5e1')
-        ax.tick_params(colors='#475569')
-
-        plt.plot(dates, amounts, marker='o', linestyle='-', color='#8b5cf6', linewidth=2.5, markersize=6)
-        plt.fill_between(dates, amounts, color='#8b5cf6', alpha=0.1)
-        plt.grid(color='#f1f5f9', linestyle='--', linewidth=1, axis='y')
-        plt.title("Expense Trend", fontsize=14, color="#1e293b", pad=10)
-        plt.xticks(rotation=45)
-        plt.tight_layout()
-        plt.savefig(line_path, transparent=True)
+        plt.title("Expense Distribution", fontsize=14, color="#1e293b", pad=15)
+        plt.savefig(pie_buf, format='png', bbox_inches='tight', transparent=True)
         plt.close()
-    else:
-        line_path = None
+        pie_buf.seek(0)
 
-    # ================= PREMIUM INVOICE PDF CREATION =================
-    file_path = "monthly_report.pdf"
-    
+        # 2️⃣ Line Chart (Expense Trend)
+        if expenses:
+            dates = [e.expense_date.strftime('%d %b') for e in expenses]
+            amounts = [e.amount for e in expenses]
+
+            plt.figure(figsize=(5.5, 3))
+            ax = plt.gca()
+            ax.spines['top'].set_visible(False)
+            ax.spines['right'].set_visible(False)
+            ax.spines['left'].set_color('#cbd5e1')
+            ax.spines['bottom'].set_color('#cbd5e1')
+            ax.tick_params(colors='#475569')
+
+            plt.plot(dates, amounts, marker='o', linestyle='-', color='#8b5cf6', linewidth=2.5, markersize=6)
+            plt.fill_between(dates, amounts, color='#8b5cf6', alpha=0.1)
+            plt.grid(color='#f1f5f9', linestyle='--', linewidth=1, axis='y')
+            plt.title("Expense Trend", fontsize=14, color="#1e293b", pad=10)
+            plt.xticks(rotation=45)
+            plt.tight_layout()
+            plt.savefig(line_buf, format='png', transparent=True)
+            plt.close()
+            line_buf.seek(0)
+    finally:
+        plt.close('all')
+
+    # ================= PREMIUM INVOICE PDF CREATION IN MEMORY =================
+    pdf_buf = io.BytesIO()
+
     user = User.query.get(user_id)
     user_name = user.name if user else "Customer"
-    
-    doc = SimpleDocTemplate(file_path, pagesize=pagesizes.A4, rightMargin=25, leftMargin=25, topMargin=20, bottomMargin=20)
+
+    doc = SimpleDocTemplate(pdf_buf, pagesize=pagesizes.A4, rightMargin=25, leftMargin=25, topMargin=20, bottomMargin=20)
     elements = []
     styles = getSampleStyleSheet()
-    
+
     title_style = ParagraphStyle(name='TitleStyle', parent=styles['Heading1'], textColor=colors.whitesmoke, fontSize=28, spaceAfter=0)
     subtitle_style = ParagraphStyle(name='SubtitleStyle', parent=styles['Normal'], textColor=colors.whitesmoke, fontSize=12)
     heading_style = ParagraphStyle(name='HeadingStyle', parent=styles['Heading2'], textColor=colors.HexColor("#1e293b"), fontSize=14, spaceAfter=6)
     normal_style = ParagraphStyle(name='NormalStyle', parent=styles['Normal'], textColor=colors.HexColor("#334155"), fontSize=10)
     right_align_style = ParagraphStyle(name='RightAlign', parent=normal_style, alignment=2)
-    
+
     # 1. HEADER BANNER
     header_data = [
         [
@@ -1035,7 +1638,7 @@ def download_report():
     ]
     header_table = Table(header_data, colWidths=[4.2*inch, 3*inch])
     header_table.setStyle(TableStyle([
-        ('BACKGROUND', (0,0), (-1,-1), colors.HexColor("#8b5cf6")),
+        ('BACKGROUND', (0,0), (-1,-1), colors.HexColor("#4f46e5")),
         ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
         ('TOPPADDING', (0,0), (-1,-1), 10),
         ('BOTTOMPADDING', (0,0), (-1,-1), 10),
@@ -1044,7 +1647,7 @@ def download_report():
     ]))
     elements.append(header_table)
     elements.append(Spacer(1, 15))
-    
+
     # 2. ACCOUNT INFO & REPORT DETAILS
     info_data = [
         [
@@ -1052,7 +1655,7 @@ def download_report():
             Paragraph(f"<b>REPORT NO:</b> EO-{year}{str(month).zfill(2)}-001", right_align_style)
         ],
         [
-            Paragraph(f"{user_name.upper()}", ParagraphStyle(name='UserName', parent=normal_style, fontSize=12, textColor=colors.HexColor("#0f172a"))),
+            Paragraph(xml_escape(user_name.upper()), ParagraphStyle(name='UserName', parent=normal_style, fontSize=12, textColor=colors.HexColor("#0f172a"))),
             Paragraph(f"<b>DATE GENERATED:</b> {today.strftime('%b %d, %Y')}", right_align_style)
         ],
         [
@@ -1067,19 +1670,20 @@ def download_report():
     ]))
     elements.append(info_table)
     elements.append(Spacer(1, 10))
-    
+
     elements.append(Table([['']], colWidths=[7.5*inch], rowHeights=[1], style=[('LINEBELOW', (0,0), (-1,-1), 1, colors.HexColor("#e2e8f0"))]))
     elements.append(Spacer(1, 10))
-    
+
     # 3. FINANCIAL SUMMARY
     elements.append(Paragraph("<b>ACCOUNT SUMMARY</b>", heading_style))
     elements.append(Spacer(1, 10))
-    
+
+    currency_code, _ = get_user_currency()
     summary_data = [
         ["TOTAL INCOME", "TOTAL EXPENSES", "NET SAVINGS", "HEALTH SCORE"],
-        [f"Rs. {total_income:,.2f}", f"Rs. {total_expense:,.2f}", f"Rs. {savings:,.2f}", f"{score}"]
+        [f"{currency_code} {total_income:,.2f}", f"{currency_code} {total_expense:,.2f}", f"{currency_code} {savings:,.2f}", f"{score}"]
     ]
-    
+
     summary_table = Table(summary_data, colWidths=[1.8*inch]*4)
     summary_table.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#f8fafc")),
@@ -1101,20 +1705,20 @@ def download_report():
     ]))
     elements.append(summary_table)
     elements.append(Spacer(1, 15))
-    
+
     # 4. DETAILED LEDGER
     elements.append(Paragraph("<b>TRANSACTION DETAILS</b>", heading_style))
     elements.append(Spacer(1, 10))
-    
+
     ledger_data = [["DATE", "CATEGORY", "DESCRIPTION", "AMOUNT"]]
     for e in expenses:
         ledger_data.append([
             e.expense_date.strftime("%d %b %Y"),
             e.category.upper(),
             e.note if e.note else "-",
-            f"Rs. {e.amount:,.2f}"
+            f"{currency_code} {e.amount:,.2f}"
         ])
-        
+
     if not expenses:
         ledger_data.append(["-", "-", "No transactions found for this period.", "-"])
 
@@ -1134,35 +1738,29 @@ def download_report():
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
         ('LINEBELOW', (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
     ]
-    
+
     for i in range(1, len(ledger_data)):
         if i % 2 == 0:
             ledger_style.append(('BACKGROUND', (0, i), (-1, i), colors.HexColor("#f8fafc")))
-            
+
     ledger_table.setStyle(TableStyle(ledger_style))
     elements.append(ledger_table)
     elements.append(Spacer(1, 15))
-    
+
     # 5. CHARTS
     elements.append(Paragraph("<b>FINANCIAL CHARTS</b>", heading_style))
     elements.append(Spacer(1, 10))
-    
-    chart_cells = []
-    if pie_path and os.path.exists(pie_path):
-        pie_img = Image(pie_path, width=2.6 * inch, height=2.6 * inch)
-        chart_cells.append(pie_img)
-        
-    if line_path and os.path.exists(line_path):
-        line_img = Image(line_path, width=3.4 * inch, height=2.1 * inch)
-        chart_cells.append(line_img)
-        
-    if chart_cells:
-        chart_table = Table([chart_cells])
-        chart_table.setStyle(TableStyle([
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('ALIGN', (0, 0), (-1, -1), 'CENTER')
-        ]))
-        elements.append(chart_table)
+
+    chart_cells = [Image(pie_buf, width=2.6 * inch, height=2.6 * inch)]
+    if line_buf is not None:
+        chart_cells.append(Image(line_buf, width=3.4 * inch, height=2.1 * inch))
+
+    chart_table = Table([chart_cells])
+    chart_table.setStyle(TableStyle([
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('ALIGN', (0, 0), (-1, -1), 'CENTER')
+    ]))
+    elements.append(chart_table)
 
     # 6. FOOTER
     elements.append(Spacer(1, 15))
@@ -1170,8 +1768,14 @@ def download_report():
     elements.append(Paragraph(footer_text, ParagraphStyle(name='Footer', parent=normal_style, alignment=1, textColor=colors.HexColor("#94a3b8"), fontSize=8)))
 
     doc.build(elements)
+    pdf_buf.seek(0)
 
-    return send_file(file_path, as_attachment=True)
+    return send_file(
+        pdf_buf,
+        mimetype='application/pdf',
+        as_attachment=True,
+        download_name=f"ExpenseOrbit_Report_{year}_{str(month).zfill(2)}.pdf"
+    )
 
 # ================= SUBSCRIPTIONS =================
 @app.route('/subscriptions')
@@ -1187,11 +1791,29 @@ def subscriptions():
 @login_required
 def add_subscription():
     if request.method == 'POST':
+        name = request.form.get('name', '').strip()
+        category = request.form.get('category', '').strip()
+        amount_raw = request.form.get('amount', '')
+        billing_day_raw = request.form.get('billing_day', '')
+
+        if not name or not category:
+            flash("Subscription name and category are required.", "warning")
+            return redirect(url_for('add_subscription'))
+
+        try:
+            amount = float(amount_raw)
+            billing_day = int(billing_day_raw)
+            if amount <= 0 or not (1 <= billing_day <= 31):
+                raise ValueError
+        except (ValueError, TypeError):
+            flash("Enter a valid positive amount and a billing day between 1 and 31.", "danger")
+            return redirect(url_for('add_subscription'))
+
         sub = Subscription(
-            name=request.form['name'],
-            amount=float(request.form['amount']),
-            category=request.form['category'],
-            billing_day=int(request.form['billing_day']),
+            name=name,
+            amount=amount,
+            category=category,
+            billing_day=billing_day,
             user_id=session['user_id']
         )
         db.session.add(sub)
@@ -1226,12 +1848,16 @@ def view_categories():
 @app.route('/add_category', methods=['POST'])
 @login_required
 def add_category():
-    name = request.form['name']
-    type = request.form['type']
-    icon = request.form.get('icon', 'fa-tag')
-    color = request.form.get('color', '#8b5cf6')
+    name = request.form.get('name', '').strip()
+    cat_type = request.form.get('type', '').strip()
+    icon = request.form.get('icon', 'fa-tag').strip() or 'fa-tag'
+    color = request.form.get('color', '#8b5cf6').strip() or '#8b5cf6'
+
+    if not name or cat_type not in ('Expense', 'Income'):
+        flash("Valid category name and type are required.", "danger")
+        return redirect(url_for('view_categories'))
     
-    new_cat = Category(name=name, type=type, icon=icon, color=color, user_id=session['user_id'])
+    new_cat = Category(name=name, type=cat_type, icon=icon, color=color, user_id=session['user_id'])
     db.session.add(new_cat)
     db.session.commit()
     flash(f"{name} category added!", "success")
@@ -1270,12 +1896,24 @@ def goals():
 @app.route('/add_goal', methods=['POST'])
 @login_required
 def add_goal():
-    name = request.form['name']
-    target = float(request.form['target_amount'])
-    color = request.form.get('color', '#10b981')
-    deadline_str = request.form.get('deadline')
+    name = request.form.get('name', '').strip()
+    target_raw = request.form.get('target_amount', '')
+    color = request.form.get('color', '#10b981').strip() or '#10b981'
+    deadline_str = request.form.get('deadline', '').strip()
+
+    if not name:
+        flash("Goal name is required.", "warning")
+        return redirect(url_for('goals'))
+
+    try:
+        target = float(target_raw)
+        if target <= 0:
+            raise ValueError
+    except (ValueError, TypeError):
+        flash("Please enter a valid positive target amount.", "danger")
+        return redirect(url_for('goals'))
     
-    deadline = parse_date(deadline_str).date() if deadline_str else None
+    deadline = parse_date(deadline_str) if deadline_str else None
     
     new_goal = SavingsGoal(name=name, target_amount=target, color=color, deadline=deadline, user_id=session['user_id'])
     db.session.add(new_goal)
@@ -1290,11 +1928,19 @@ def fund_goal(id):
     if goal.user_id != session['user_id']:
         return redirect(url_for('goals'))
     
-    deposit = float(request.form['amount'])
+    try:
+        deposit = float(request.form.get('amount', ''))
+        if deposit <= 0:
+            raise ValueError
+    except (ValueError, TypeError):
+        flash("Please enter a valid positive amount to add.", "danger")
+        return redirect(url_for('goals'))
+
     goal.current_amount += deposit
     
     db.session.commit()
-    flash(f"Added ₹{deposit:,.2f} to {goal.name}!", "success")
+    _, symbol = get_user_currency()
+    flash(f"Added {symbol}{deposit:,.2f} to {goal.name}!", "success")
     return redirect(url_for('goals'))
 
 @app.route('/delete_goal/<int:id>', methods=['POST'])
@@ -1321,8 +1967,8 @@ def scan_receipt():
         return jsonify({"error": "Empty filename"}), 400
         
     try:
-        image = PILImage.open(file)
-        text = pytesseract.image_to_string(image)
+        with PILImage.open(file.stream) as image:
+            text = pytesseract.image_to_string(image)
         
         amount = None
         date_str = None
@@ -1377,20 +2023,21 @@ def scan_receipt():
         
     except Exception as e:
         error_msg = str(e)
-        print(f"OCR ERROR: {error_msg}")
-        detailed_message = f"Process Failed: {error_msg}"
+        app.logger.exception("OCR error while scanning receipt")
+        detailed_message = "Unable to process receipt image. Please upload a clear JPG or PNG image."
         tesseract_link = "https://github.com/UB-Mannheim/tesseract/wiki"
-        
-        if "tesseract is not installed" in error_msg.lower() or "no such file" in error_msg.lower():
-            detailed_message = "Tesseract OCR was not found. Please install it to use the AI Receipt Scanner."
+        is_missing = "tesseract is not installed" in error_msg.lower() or "no such file" in error_msg.lower()
+
+        if is_missing:
+            detailed_message = "Tesseract OCR was not found on the server. Please install it to use the AI Receipt Scanner."
         elif "unidentified image" in error_msg.lower():
             detailed_message = "Invalid image format. Please ensure you are uploading a standard image file (JPG, PNG)."
-            
+
         return jsonify({
-            "error": error_msg, 
+            "error": True,
             "message": detailed_message,
-            "install_url": tesseract_link if "tesseract" in detailed_message.lower() else None,
-            "is_missing": True if ("tesseract is not installed" in error_msg.lower() or "no such file" in error_msg.lower()) else False
+            "install_url": tesseract_link if is_missing else None,
+            "is_missing": is_missing
         }), 500
 
 # ================= SERVICE WORKER =================
@@ -1401,23 +2048,203 @@ def sw():
     response.headers['Service-Worker-Allowed'] = '/'
     return response
 
+# ================= LIVE SMS DETECTOR =================
+def _ensure_sms_token(user):
+    if not user.sms_webhook_token:
+        user.sms_webhook_token = secrets.token_urlsafe(24)
+        db.session.commit()
+    return user.sms_webhook_token
+
+@app.route('/sms_detector')
+@login_required
+def sms_detector():
+    user = db.session.get(User, session['user_id'])
+    token = _ensure_sms_token(user)
+    tx_filter = request.args.get('filter', 'all').lower()
+
+    query = SmsEvent.query.filter_by(user_id=user.id)
+    if tx_filter in ('debit', 'credit'):
+        query = query.filter_by(tx_type=tx_filter)
+    events = query.order_by(SmsEvent.created_at.desc(), SmsEvent.id.desc()).all()
+
+    all_events = SmsEvent.query.filter_by(user_id=user.id).all()
+    total_debited = sum(e.amount for e in all_events if e.tx_type == 'debit')
+    total_credited = sum(e.amount for e in all_events if e.tx_type == 'credit')
+
+    webhook_url = url_for('api_sms_ingest', _external=True)
+    return render_template(
+        'sms_detector.html',
+        user=user,
+        detector_enabled=bool(user.sms_detector_enabled),
+        webhook_token=token,
+        webhook_url=webhook_url,
+        events=events,
+        tx_filter=tx_filter,
+        total_debited=total_debited,
+        total_credited=total_credited,
+    )
+
+def _is_installed_mobile_app_request(data=None):
+    """Allow enabling/running Live SMS Detector only from installed Android or iOS apps."""
+    ua = request.headers.get('User-Agent', '') or ''
+    is_mobile_os = bool(re.search(r'Android|iPhone|iPad|iPod|ExpenseOrbitApp', ua, re.IGNORECASE))
+    payload = data if isinstance(data, dict) else {}
+    is_installed = bool(payload.get('installed_app')) or request.headers.get('X-ExpenseOrbit-Installed') == '1'
+    return is_mobile_os and is_installed
+
+@app.route('/api/sms/toggle', methods=['POST'])
+@login_required
+def api_sms_toggle():
+    user = db.session.get(User, session['user_id'])
+    data = request.get_json(silent=True) or {}
+    if 'enabled' in data:
+        target_state = bool(data['enabled'])
+    else:
+        target_state = not bool(user.sms_detector_enabled)
+
+    if target_state and not _is_installed_mobile_app_request(data):
+        return jsonify({
+            "success": False,
+            "requires_app": True,
+            "enabled": bool(user.sms_detector_enabled),
+            "message": "Install the ExpenseOrbit app on Android or iOS to use this feature."
+        }), 403
+
+    user.sms_detector_enabled = target_state
+    if user.sms_detector_enabled and not user.sms_webhook_token:
+        user.sms_webhook_token = secrets.token_urlsafe(24)
+
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "enabled": bool(user.sms_detector_enabled),
+        "token": user.sms_webhook_token,
+        "message": "Live SMS Detector is now ON." if user.sms_detector_enabled else "Live SMS Detector has been stopped."
+    })
+
+@app.route('/api/sms/regenerate_token', methods=['POST'])
+@login_required
+def api_sms_regenerate_token():
+    user = db.session.get(User, session['user_id'])
+    user.sms_webhook_token = secrets.token_urlsafe(24)
+    db.session.commit()
+    flash("SMS Webhook token regenerated. Update your phone forwarder with the new token.", "info")
+    return redirect(request.referrer or url_for('sms_detector'))
+
+@app.route('/api/sms/simulate', methods=['POST'])
+@login_required
+def api_sms_simulate():
+    user = db.session.get(User, session['user_id'])
+    data = request.get_json(silent=True) or {}
+
+    if not _is_installed_mobile_app_request(data):
+        return jsonify({
+            "success": False,
+            "requires_app": True,
+            "message": "Install the ExpenseOrbit app on Android or iOS to use this feature."
+        }), 403
+
+    if not user.sms_detector_enabled:
+        return jsonify({
+            "success": False,
+            "status": "stopped",
+            "message": "SMS Detector is turned OFF. Turn it ON in Settings to process live SMS."
+        }), 403
+    sms_text = str(data.get('sms_text', '')).strip()
+    if not sms_text:
+        return jsonify({"success": False, "message": "SMS text is required."}), 400
+
+    ok, result, event = record_sms_transaction(user, sms_text)
+    if not ok:
+        return jsonify({"success": False, "message": result}), 400
+
+    _, symbol = get_user_currency()
+    return jsonify({
+        "success": True,
+        "tx_type": result["tx_type"],
+        "amount": result["amount"],
+        "counterparty": result["counterparty"],
+        "account_ref": result["account_ref"],
+        "category": result["category"],
+        "payment_mode": result["payment_mode"],
+        "message": f"Detected {result['tx_type'].upper()}: {symbol}{result['amount']:,.2f} ({result['counterparty']})"
+    })
+
+@csrf.exempt
+@app.route('/api/sms/ingest', methods=['POST'])
+def api_sms_ingest():
+    data = request.get_json(silent=True) or {}
+    token = (request.headers.get('X-SMS-Token') or data.get('token') or request.form.get('token') or '').strip()
+    if not token:
+        return jsonify({"success": False, "message": "Missing X-SMS-Token."}), 401
+
+    user = User.query.filter_by(sms_webhook_token=token).first()
+    if not user:
+        return jsonify({"success": False, "message": "Invalid SMS webhook token."}), 401
+
+    if not user.sms_detector_enabled:
+        return jsonify({
+            "success": False,
+            "status": "stopped",
+            "message": "SMS Detector is turned OFF in Settings."
+        }), 403
+
+    sms_text = str(
+        data.get('sms_text')
+        or data.get('message')
+        or data.get('text')
+        or data.get('body')
+        or request.form.get('sms_text')
+        or ''
+    ).strip()
+
+    if not sms_text:
+        return jsonify({"success": False, "message": "No SMS text provided."}), 400
+
+    ok, result, _ = record_sms_transaction(user, sms_text)
+    if not ok:
+        return jsonify({"success": False, "message": result}), 400
+
+    return jsonify({
+        "success": True,
+        "status": "logged",
+        "tx_type": result["tx_type"],
+        "amount": result["amount"],
+        "counterparty": result["counterparty"],
+        "account_ref": result["account_ref"],
+        "category": result["category"],
+        "payment_mode": result["payment_mode"]
+    }), 200
+
 # ================= SETTINGS =================
 @app.route('/settings', methods=['GET', 'POST'])
 @login_required
 def settings():
     user = User.query.get(session['user_id'])
+    token = _ensure_sms_token(user)
+    webhook_url = url_for('api_sms_ingest', _external=True)
     
     if request.method == 'POST':
         name = request.form.get('name', '').strip()
-        email = request.form.get('email', '').strip()
+        email = request.form.get('email', '').strip().lower()
+        currency = request.form.get('currency', 'INR').strip().upper()
         password_raw = request.form.get('password', '')
         
         if not name or not email:
             flash("Name and email are required.", "warning")
             return redirect(url_for('settings'))
+
+        if currency not in CURRENCY_MAP:
+            currency = 'INR'
+
+        existing_user = User.query.filter(User.email == email, User.id != user.id).first()
+        if existing_user:
+            flash("That email address is already registered to another account.", "danger")
+            return redirect(url_for('settings'))
             
         user.name = name
         user.email = email
+        user.currency = currency
         
         if password_raw:
             if len(password_raw) < 6:
@@ -1427,11 +2254,38 @@ def settings():
             
         db.session.commit()
         session['user_name'] = user.name
+        session['user_currency'] = user.currency
         flash("Profile updated successfully!", "success")
         return redirect(url_for('settings'))
         
-    return render_template('settings.html', user=user)
+    return render_template('settings.html', user=user, webhook_token=token, webhook_url=webhook_url)
+
+# ================= HEALTH CHECK & ERROR HANDLERS =================
+@app.route('/health')
+def health():
+    try:
+        db.session.execute(db.text('SELECT 1'))
+        return jsonify({"status": "ok"}), 200
+    except Exception:
+        app.logger.exception("Health check failed")
+        return jsonify({"status": "error"}), 500
+
+@app.errorhandler(CSRFError)
+def handle_csrf_error(e):
+    if request.path.startswith('/api/') or request.path == '/scan_receipt' or request.is_json:
+        return jsonify({"success": False, "error": True, "message": "CSRF validation failed. Please refresh the page."}), 400
+    flash("Your session form expired. Please try again.", "warning")
+    return redirect(request.referrer or url_for('index'))
+
+@app.errorhandler(413)
+def handle_file_too_large(e):
+    if request.path.startswith('/api/') or request.path == '/scan_receipt':
+        return jsonify({"error": True, "message": "Uploaded file exceeds the 5 MB limit."}), 413
+    flash("Uploaded file is too large (max 5 MB).", "danger")
+    return redirect(request.referrer or url_for('index'))
 
 # ================= RUN =================
 if __name__ == '__main__':
-    app.run(debug=True)
+    debug_mode = os.environ.get("FLASK_DEBUG", "false").lower() == "true"
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port, debug=debug_mode)

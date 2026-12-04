@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+{% block title %}Edit Income{% endblock %}
+
+{% block content %}
+<div class="mb-6">
+    <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight" style="color: var(--text-primary);">Edit Income</h1>
+    <p class="text-sm mt-1" style="color: var(--text-muted);">Update income source, amount, or date.</p>
+</div>
+
+<div class="max-w-2xl eo-card p-6 sm:p-8">
+    <form method="POST" class="space-y-5">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div>
+            <label for="source" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Income Source</label>
+            <select id="source" name="source" required class="eo-select">
+                {% for cat in categories %}
+                <option value="{{ cat.name }}" {% if income.source == cat.name %}selected{% endif %}>{{ cat.name }}</option>
+                {% endfor %}
+                {% if income.source not in categories|map(attribute='name')|list %}
+                <option value="{{ income.source }}" selected>{{ income.source }}</option>
+                {% endif %}
+            </select>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+                <label for="amount" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Amount</label>
+                <div class="flex">
+                    <span class="inline-flex items-center px-3.5 rounded-l-[10px] border border-r-0 font-mono-num font-bold text-sm"
+                          style="background-color: var(--bg-subtle); border-color: var(--border-strong); color: var(--text-secondary);">
+                        {{ currency_symbol }}
+                    </span>
+                    <input type="number" id="amount" name="amount" step="0.01" min="0.01" required value="{{ income.amount }}" class="eo-input !rounded-l-none font-mono-num">
+                </div>
+            </div>
+
+            <div>
+                <label for="date" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Date</label>
+                <input type="date" id="date" name="date" required value="{{ income.income_date.strftime('%Y-%m-%d') }}" class="eo-input font-mono-num">
+            </div>
+        </div>
+
+        <div class="flex items-center gap-3 pt-2">
+            <button type="submit" class="eo-btn-primary flex-1 !py-3">
+                <i data-lucide="save" class="w-4 h-4"></i>
+                <span>Update Income</span>
+            </button>
+            <a href="{{ url_for('transactions') }}" class="eo-btn-secondary !py-3">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

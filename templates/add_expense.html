@@ -1,169 +1,177 @@
 {% extends 'base.html' %}
+{% block title %}Add Expense{% endblock %}
+
 {% block content %}
-
-
-
-
-<!-- Page Header -->
-<div class="page-header">
-    <h1><i class="fas fa-plus-circle"></i> Add Expense</h1>
-    <p class="page-subtitle">Record a new expense transaction</p>
+<div class="mb-6">
+    <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight" style="color: var(--text-primary);">Add Expense</h1>
+    <p class="text-sm mt-1" style="color: var(--text-muted);">Record a transaction manually or scan a paper receipt with AI OCR.</p>
 </div>
 
-<!-- Form Card -->
-<div class="card" style="max-width: 600px; margin: 0 auto;">
-    <!-- AI Receipt Scanner -->
-    <div style="background: rgba(139, 92, 246, 0.1); border: 1px dashed var(--primary); padding: 20px; border-radius: 12px; margin-bottom: 25px; text-align: center;">
-        <h4 style="color: var(--primary); margin-bottom: 10px;"><i class="fas fa-magic"></i> AI Receipt Scanner</h4>
-        <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 15px;">Upload a receipt and let AI extract the amount and date for you!</p>
-        
-        <input type="file" id="receipt-upload" accept="image/*" style="display: none;">
-        <button type="button" class="btn btn-secondary" onclick="document.getElementById('receipt-upload').click();" id="upload-btn">
-            <i class="fas fa-camera"></i> Upload Receipt
-        </button>
-        <span id="scan-status" style="display: block; margin-top: 10px; font-size: 13px; font-weight: 600;"></span>
-    </div>
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+    <!-- Left on Desktop, Second on Mobile: Main Expense Form -->
+    <div class="lg:col-span-7 eo-card p-5 sm:p-8 order-2 lg:order-1">
+        <form method="POST" id="expense-form" class="space-y-5">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-    <form method="POST" id="expense-form">
-        <!-- Amount Group -->
-        <div class="form-group">
-            <label for="amount"><i class="fas fa-money-bill"></i> Amount</label>
-            <div style="display: flex;">
-                <span style="display: flex; align-items: center; padding: 0 14px; background: rgba(15, 23, 42, 0.6); border: 1px solid var(--border-color); border-right: none; border-radius: 8px 0 0 8px; font-weight: 600; color: var(--text-muted);">₹</span>
-                <input type="number" id="amount" name="amount" placeholder="0.00" step="0.01" required 
-                       style="border-radius: 0 8px 8px 0; flex: 1;">
+            <div>
+                <label for="amount" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Amount</label>
+                <div class="flex">
+                    <span class="inline-flex items-center px-3.5 rounded-l-[10px] border border-r-0 font-mono-num font-bold text-sm"
+                          style="background-color: var(--bg-subtle); border-color: var(--border-strong); color: var(--text-secondary);">
+                        {{ currency_symbol }}
+                    </span>
+                    <input type="number" id="amount" name="amount" placeholder="0.00" step="0.01" min="0.01" required
+                           class="eo-input !rounded-l-none font-mono-num">
+                </div>
             </div>
-        </div>
 
-        <!-- Category Group -->
-        <div class="form-group">
-            <label for="category"><i class="fas fa-tag"></i> Category</label>
-            <select id="category" name="category" required>
-                <option value="" disabled selected>-- Select a Category --</option>
-                {% for cat in categories %}
-                <option value="{{ cat.name }}">&#xf02b; &nbsp; {{ cat.name }}</option>
-                {% endfor %}
-            </select>
-        </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label for="category" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Category</label>
+                    <select id="category" name="category" required class="eo-select">
+                        <option value="" disabled selected>Select category</option>
+                        {% for cat in categories %}
+                        <option value="{{ cat.name }}">{{ cat.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
 
-        <!-- Note Group -->
-        <div class="form-group">
-            <label for="note"><i class="fas fa-note-sticky"></i> Note / Description</label>
-            <input type="text" id="note" name="note" placeholder="Add a note (optional)">
-        </div>
+                <div>
+                    <label for="date" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Date</label>
+                    <input type="date" id="date" name="date" required class="eo-input font-mono-num">
+                </div>
+            </div>
 
-        <!-- Date Group -->
-        <div class="form-group">
-            <label for="date"><i class="fas fa-calendar"></i> Date</label>
-            <input type="date" id="date" name="date" required>
-        </div>
+            <div>
+                <label for="note" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Note / Merchant</label>
+                <input type="text" id="note" name="note" placeholder="e.g. Swiggy dinner, Metro pass, Groceries" class="eo-input">
+            </div>
 
-        <!-- Buttons -->
-        <div style="display: flex; gap: 12px; margin-top: 30px;">
-            <button type="submit" class="btn" style="flex: 1; justify-content: center;">
-                <i class="fas fa-save"></i> Save Expense
+            <div class="flex items-center gap-3 pt-2">
+                <button type="submit" class="eo-btn-primary flex-1 !py-3">
+                    <i data-lucide="check" class="w-4 h-4"></i>
+                    <span>Save Expense</span>
+                </button>
+                <a href="{{ url_for('index') }}" class="eo-btn-secondary !py-3">Cancel</a>
+            </div>
+        </form>
+    </div>
+
+    <!-- Right on Desktop, First on Mobile: AI Receipt OCR Dropzone + Tips -->
+    <div class="lg:col-span-5 space-y-5 order-1 lg:order-2">
+        <div class="eo-card p-6 border-dashed border-2" style="border-color: rgba(79, 70, 229, 0.35); background-color: var(--brand-primary-soft);">
+            <div class="flex items-center gap-3 mb-3">
+                <span class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                    <i data-lucide="scan-line" class="w-5 h-5"></i>
+                </span>
+                <div>
+                    <h2 class="text-base font-bold" style="color: var(--text-primary);">AI Receipt Scanner</h2>
+                    <p class="text-xs" style="color: var(--text-muted);">Extracts total, date & merchant automatically</p>
+                </div>
+            </div>
+
+            <input type="file" id="receipt-upload" accept="image/*" class="hidden">
+            <button type="button" id="upload-btn" onclick="document.getElementById('receipt-upload').click();"
+                    class="eo-btn-primary w-full mt-2">
+                <i data-lucide="camera" class="w-4 h-4"></i>
+                <span>Upload Receipt Image</span>
             </button>
-            <a href="/" class="btn btn-outline" style="flex: 1; justify-content: center; text-decoration: none;">
-                <i class="fas fa-times"></i> Cancel
-            </a>
+            <p id="scan-status" class="mt-3 text-xs font-semibold text-center"></p>
         </div>
-    </form>
 
-    <!-- Quick Tips -->
-    <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid var(--border-color);">
-        <h3 style="font-size: 14px; color: var(--text-muted); margin-bottom: 12px; letter-spacing: 0.5px; text-transform: uppercase;">
-            <i class="fas fa-lightbulb"></i> Quick Tips
-        </h3>
-        <ul style="font-size: 14px; color: var(--text-secondary); margin-left: 0; list-style: none; line-height: 1.8;">
-            <li><i class="fas fa-check" style="color: var(--success); margin-right: 8px;"></i> Be accurate with amounts</li>
-            <li><i class="fas fa-check" style="color: var(--success); margin-right: 8px;"></i> Use consistent category names</li>
-            <li><i class="fas fa-check" style="color: var(--success); margin-right: 8px;"></i> Add descriptions for better tracking</li>
-        </ul>
+        <div class="eo-card p-5 space-y-3">
+            <h3 class="text-xs font-bold uppercase tracking-wider" style="color: var(--text-muted);">Pro Tips</h3>
+            <ul class="space-y-2 text-xs" style="color: var(--text-secondary);">
+                <li class="flex items-center gap-2"><i data-lucide="command" class="w-3.5 h-3.5 text-indigo-600"></i> Press <strong>⌘K</strong> anywhere for instant natural-language entry.</li>
+                <li class="flex items-center gap-2"><i data-lucide="wifi-off" class="w-3.5 h-3.5 text-emerald-600"></i> Offline? Submitting saves safely in browser IndexedDB.</li>
+                <li class="flex items-center gap-2"><i data-lucide="message-square-text" class="w-3.5 h-3.5 text-sky-600"></i> Have a bank SMS? Try <a href="{{ url_for('add_auto_expense') }}" class="text-indigo-600 font-semibold no-underline">SMS Smart Import</a>.</li>
+            </ul>
+        </div>
     </div>
 </div>
+{% endblock %}
 
+{% block scripts %}
 <script>
+    // Default date to today if empty
+    const dateInput = document.getElementById('date');
+    if (dateInput && !dateInput.value) {
+        dateInput.value = new Date().toISOString().split('T')[0];
+    }
+
     document.getElementById('receipt-upload').addEventListener('change', function(e) {
         if (e.target.files.length === 0) return;
-        
+
         const file = e.target.files[0];
         const formData = new FormData();
         formData.append('receipt', file);
-        
+
         const statusEl = document.getElementById('scan-status');
         const uploadBtn = document.getElementById('upload-btn');
-        
-        statusEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Analyzing receipt with AI...';
-        statusEl.style.color = 'var(--info)';
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+        statusEl.textContent = 'Analyzing receipt with OCR...';
+        statusEl.className = 'mt-3 text-xs font-semibold text-center text-indigo-600';
         uploadBtn.disabled = true;
-        
+
         fetch('/scan_receipt', {
             method: 'POST',
+            headers: { 'X-CSRFToken': csrfToken },
             body: formData
         })
         .then(response => response.json())
         .then(data => {
             uploadBtn.disabled = false;
-            
             if (data.error) {
-                let errorHtml = `<i class="fas fa-exclamation-triangle"></i> ${data.message}`;
+                let html = data.message || 'Scan failed.';
                 if (data.install_url) {
-                    errorHtml += `<br><a href="${data.install_url}" target="_blank" style="color: #4FACFE; text-decoration: underline; margin-top: 5px; display: inline-block;">Download Tesseract OCR Here &raquo;</a>`;
+                    html += ` <a href="${data.install_url}" target="_blank" class="underline text-indigo-600">Install Tesseract</a>`;
                 }
-                statusEl.innerHTML = errorHtml;
-                statusEl.style.color = 'var(--danger)';
+                statusEl.innerHTML = html;
+                statusEl.className = 'mt-3 text-xs font-semibold text-center text-rose-600';
                 return;
             }
-            
-            statusEl.innerHTML = '<i class="fas fa-check-circle"></i> Scan complete! Form auto-filled.';
-            statusEl.style.color = 'var(--success)';
-            
+
+            statusEl.textContent = 'Receipt scanned! Review auto-filled fields.';
+            statusEl.className = 'mt-3 text-xs font-semibold text-center text-emerald-600';
+
             if (data.amount) document.getElementById('amount').value = data.amount;
             if (data.date) document.getElementById('date').value = data.date;
             if (data.note) document.getElementById('note').value = data.note;
-            if (data.category && data.category !== "") {
-                let options = document.getElementById('category').options;
-                for (let i = 0; i < options.length; i++) {
-                    if (options[i].text.toLowerCase().includes(data.category.toLowerCase()) || options[i].value === data.category) {
-                        document.getElementById('category').selectedIndex = i;
+            if (data.category) {
+                const select = document.getElementById('category');
+                for (let i = 0; i < select.options.length; i++) {
+                    if (select.options[i].value.toLowerCase() === data.category.toLowerCase()) {
+                        select.selectedIndex = i;
                         break;
                     }
                 }
             }
-            
         })
-        .catch(err => {
+        .catch(() => {
             uploadBtn.disabled = false;
-            statusEl.innerHTML = '<i class="fas fa-times-circle"></i> Connection error.';
-            statusEl.style.color = 'var(--danger)';
+            statusEl.textContent = 'Connection error while scanning receipt.';
+            statusEl.className = 'mt-3 text-xs font-semibold text-center text-rose-600';
         });
     });
 
     document.getElementById('expense-form').addEventListener('submit', function(e) {
         if (!navigator.onLine) {
-            e.preventDefault(); // Stop normal form submission
-            
+            e.preventDefault();
             const expenseData = {
                 amount: document.getElementById('amount').value,
                 category: document.getElementById('category').value,
                 note: document.getElementById('note').value,
                 date: document.getElementById('date').value
             };
-            
             if (typeof saveExpenseOffline === 'function') {
                 saveExpenseOffline(expenseData).then(() => {
                     alert("Saved offline! It will sync automatically when you reconnect.");
                     document.getElementById('expense-form').reset();
                     window.location.href = '/dashboard';
-                }).catch(err => {
-                    alert("Failed to save offline: " + err);
-                });
-            } else {
-                alert("Offline module not loaded. Cannot save.");
+                }).catch(err => alert("Failed to save offline: " + err));
             }
         }
-        // If online, let the form submit normally via POST
     });
 </script>
-
 {% endblock %}

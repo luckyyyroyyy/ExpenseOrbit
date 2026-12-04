@@ -1,59 +1,58 @@
 {% extends 'base.html' %}
+{% block title %}Budgets{% endblock %}
+
 {% block content %}
-
-
-
-
-<!-- Page Header -->
-<div class="page-header">
-    <h1><i class="fas fa-bullseye"></i> Set Monthly Budget</h1>
-    <p class="page-subtitle">Define spending limits for each category</p>
+<div class="mb-6">
+    <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight" style="color: var(--text-primary);">Monthly Budgets</h1>
+    <p class="text-sm mt-1" style="color: var(--text-muted);">Set spending caps for your overall month or individual expense categories.</p>
 </div>
 
-<!-- Budget Card -->
-<div class="card" style="max-width: 600px; margin: 0 auto;">
-    <form method="POST">
-        <div class="form-group">
-            <label for="category"><i class="fas fa-tag"></i> Category Name</label>
-            <select id="category" name="category" required>
-                <option value="Overall">Overall Budget</option>
-                {% for c in categories %}
-                <option value="{{ c.name }}">{{ c.name }}</option>
-                {% endfor %}
-            </select>
-        </div>
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div class="lg:col-span-7 eo-card p-6 sm:p-8">
+        <form method="POST" class="space-y-5">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-        <div class="form-group">
-            <label for="budget"><i class="fas fa-money-bill"></i> Monthly Budget Limit</label>
-            <div style="display: flex; gap: 10px;">
-                <span style="display: flex; align-items: center; padding: 0 14px; background: #f1f5f9; border-radius: 8px 0 0 8px; font-weight: 600; color: #64748b;">₹</span>
-                <input type="number" id="budget" name="budget" placeholder="0.00" step="0.01" required 
-                       style="border-radius: 0 8px 8px 0; flex: 1;">
+            <div>
+                <label for="category" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Budget Scope</label>
+                <select id="category" name="category" required class="eo-select">
+                    <option value="Overall">Overall Monthly Budget</option>
+                    {% for c in categories %}
+                    <option value="{{ c.name }}">{{ c.name }}</option>
+                    {% endfor %}
+                </select>
             </div>
-        </div>
 
-        <!-- Buttons -->
-        <div style="display: flex; gap: 12px; margin-top: 30px;">
-            <button type="submit" class="btn" style="flex: 1; justify-content: center;">
-                <i class="fas fa-save"></i> Save Budget
-            </button>
-            <a href="/dashboard" class="btn btn-outline" style="flex: 1; justify-content: center; text-decoration: none;">
-                <i class="fas fa-arrow-left"></i> Back to Dashboard
-            </a>
-        </div>
-    </form>
+            <div>
+                <label for="budget" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Monthly Limit</label>
+                <div class="flex">
+                    <span class="inline-flex items-center px-3.5 rounded-l-[10px] border border-r-0 font-mono-num font-bold text-sm"
+                          style="background-color: var(--bg-subtle); border-color: var(--border-strong); color: var(--text-secondary);">
+                        {{ currency_symbol }}
+                    </span>
+                    <input type="number" id="budget" name="budget" placeholder="0.00" step="0.01" min="0" required class="eo-input !rounded-l-none font-mono-num">
+                </div>
+            </div>
 
-    <!-- Budget Tips -->
-    <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e2e8f0;">
-        <h3 style="font-size: 14px; color: #64748b; margin-bottom: 12px;">
-            <i class="fas fa-lightbulb"></i> Budget Tips
-        </h3>
-        <ul style="font-size: 13px; color: #64748b; margin-left: 0; list-style: none; line-height: 1.8;">
-            <li><i class="fas fa-check" style="color: #10b981;"></i> Set realistic limits based on your income</li>
-            <li><i class="fas fa-check" style="color: #10b981;"></i> Review and adjust monthly</li>
-            <li><i class="fas fa-check" style="color: #10b981;"></i> Track spending to stay within limits</li>
+            <div class="flex items-center gap-3 pt-2">
+                <button type="submit" class="eo-btn-primary flex-1 !py-3">
+                    <i data-lucide="save" class="w-4 h-4"></i>
+                    <span>Save Budget</span>
+                </button>
+                <a href="{{ url_for('index') }}" class="eo-btn-secondary !py-3">Back</a>
+            </div>
+        </form>
+    </div>
+
+    <div class="lg:col-span-5 eo-card p-6 space-y-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 flex items-center justify-center">
+            <i data-lucide="shield-alert" class="w-5 h-5"></i>
+        </div>
+        <h2 class="text-base font-bold" style="color: var(--text-primary);">Smart Threshold Alerts</h2>
+        <ul class="space-y-2 text-xs leading-relaxed" style="color: var(--text-muted);">
+            <li><strong class="text-emerald-600">0–69%:</strong> On track — unlocks the Budget Master badge.</li>
+            <li><strong class="text-amber-600">70–89%:</strong> Near limit — dashboard switches to warning state.</li>
+            <li><strong class="text-rose-600">90%+:</strong> Exceeded — high-priority AI insight alert triggered.</li>
         </ul>
     </div>
 </div>
-
 {% endblock %}

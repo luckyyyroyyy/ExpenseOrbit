@@ -1,8 +1,8 @@
 import sys
 import os
 
-# add parent directory to sys path so we can import app
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), 'Expense-tracker-pro-main')))
+# add current directory to sys path so we can import app
+sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
 from app import parse_sms
 
@@ -33,6 +33,17 @@ def run_tests():
     assert res3["merchant"] == "Local Grocery Store"
     assert res3["category"] == "Others"
     assert res3["payment_mode"] == "UPI"
+    assert res3["tx_type"] == "debit"
+
+    # Test 4: Credit SMS detection
+    test4 = "INR 45,000 credited to A/C XX1234 from Acme Corp via NEFT"
+    res4 = parse_sms(test4)
+    print("Test 4 Result:", res4)
+    assert res4["tx_type"] == "credit"
+    assert res4["amount"] == 45000.0
+    assert res4["counterparty"] == "Acme Corp"
+    assert res4["account_ref"] == "A/C XX1234"
+    assert res4["payment_mode"] == "NetBanking"
 
     print("ALL TESTS PASSED!")
 

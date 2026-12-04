@@ -1,0 +1,300 @@
+{% extends 'base.html' %}
+{% block title %}Live SMS Detector{% endblock %}
+
+{% block content %}
+<div x-data="smsFeedPage({{ 'true' if detector_enabled else 'false' }})">
+    <!-- Top Header & Live ON/OFF Switch -->
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
+        <div>
+            <div class="flex flex-wrap items-center gap-2.5">
+                <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight" style="color: var(--text-primary);">Live SMS Detector</h1>
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                    Android &amp; iOS App Only
+                </span>
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-bold"
+                      :class="enabled ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'"
+                      x-text="enabled ? 'ACTIVE · LISTENING' : 'STOPPED'"></span>
+            </div>
+            <p class="text-sm mt-1" style="color: var(--text-muted);">
+                Real-time log of detected bank &amp; UPI SMS showing where amounts were debited to or credited from.
+            </p>
+        </div>
+
+        <div class="flex items-center gap-3">
+            <button type="button" @click="toggleDetector()" :disabled="busy"
+                    class="eo-btn-primary !text-xs"
+                    :class="enabled ? '!bg-rose-600 hover:!bg-rose-700' : '!bg-emerald-600 hover:!bg-emerald-700'">
+                <i data-lucide="power" class="w-4 h-4"></i>
+                <span x-text="enabled ? 'Turn OFF Detector' : 'Turn ON Detector'"></span>
+            </button>
+            <a href="{{ url_for('settings') }}" class="eo-btn-secondary !text-xs">
+                <i data-lucide="settings" class="w-4 h-4"></i>
+                <span>Settings</span>
+            </a>
+        </div>
+    </div>
+
+    <!-- Summary KPIs (Debited vs Credited) -->
+    <div class="grid grid-cols-2 gap-3 sm:gap-4 mb-5">
+        <div class="eo-card p-4 sm:p-5 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+                <p class="text-[11px] sm:text-xs font-semibold uppercase tracking-wider truncate" style="color: var(--text-muted);">Total Credited (SMS)</p>
+                <p class="text-lg sm:text-2xl font-extrabold font-mono-num text-emerald-600 mt-1 truncate">{{ currency_symbol }}{{ "{:,.2f}".format(total_credited) }}</p>
+            </div>
+            <span class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center shrink-0">
+                <i data-lucide="arrow-down-left" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+            </span>
+        </div>
+
+        <div class="eo-card p-4 sm:p-5 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+                <p class="text-[11px] sm:text-xs font-semibold uppercase tracking-wider truncate" style="color: var(--text-muted);">Total Debited (SMS)</p>
+                <p class="text-lg sm:text-2xl font-extrabold font-mono-num text-rose-600 mt-1 truncate">{{ currency_symbol }}{{ "{:,.2f}".format(total_debited) }}</p>
+            </div>
+            <span class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 flex items-center justify-center shrink-0">
+                <i data-lucide="arrow-up-right" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+            </span>
+        </div>
+    </div>
+
+    <!-- Live SMS Detection Tester (App-Only Enforced) -->
+    <div class="eo-card p-5 sm:p-6 mb-6">
+        <div class="flex items-center justify-between mb-3">
+            <h2 class="text-base font-bold" style="color: var(--text-primary);">Detect Transaction SMS</h2>
+            <span class="text-[11px] font-medium" style="color: var(--text-muted);">Requires Android / iOS installed app</span>
+        </div>
+
+        <textarea x-model="sampleSms" rows="2" class="eo-textarea !text-sm mb-3"
+                  placeholder="Paste or test a debit or credit bank SMS..."></textarea>
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap gap-1.5">
+                <button type="button" @click="sampleSms = 'Rs.450 debited from A/C XXXX via UPI to Swiggy'"
+                        class="px-2.5 py-1 rounded-full text-[11px] font-semibold border"
+                        style="background-color: var(--bg-subtle); border-color: var(--border-color); color: var(--text-secondary);">
+                    Sample Debit
+                </button>
+                <button type="button" @click="sampleSms = 'INR 45,000 credited to A/C XX1234 from Acme Corp via NEFT'"
+                        class="px-2.5 py-1 rounded-full text-[11px] font-semibold border"
+                        style="background-color: var(--bg-subtle); border-color: var(--border-color); color: var(--text-secondary);">
+                    Sample Credit
+                </button>
+            </div>
+
+            <button type="button" @click="simulateSms()" :disabled="simBusy" class="eo-btn-primary !py-2 !px-4 !text-xs">
+                <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+                <span x-text="simBusy ? 'Processing...' : 'Detect & Log SMS'"></span>
+            </button>
+        </div>
+
+        <div x-show="simFeedback" x-cloak class="mt-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold border"
+             :class="simError ? 'bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-900 dark:text-rose-300' : 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-900 dark:text-emerald-300'"
+             x-text="simFeedback"></div>
+    </div>
+
+    <!-- Filter Tabs -->
+    <div class="flex items-center gap-2 mb-4">
+        <a href="{{ url_for('sms_detector', filter='all') }}"
+           class="px-3.5 py-1.5 rounded-full text-xs font-semibold no-underline border transition-colors
+           {% if tx_filter == 'all' %}bg-indigo-600 text-white border-indigo-600{% else %}border-slate-200 dark:border-slate-700{% endif %}"
+           {% if tx_filter != 'all' %}style="background-color: var(--bg-surface); color: var(--text-secondary);"{% endif %}>
+            All SMS Events
+        </a>
+        <a href="{{ url_for('sms_detector', filter='debit') }}"
+           class="px-3.5 py-1.5 rounded-full text-xs font-semibold no-underline border transition-colors
+           {% if tx_filter == 'debit' %}bg-rose-600 text-white border-rose-600{% else %}border-slate-200 dark:border-slate-700{% endif %}"
+           {% if tx_filter != 'debit' %}style="background-color: var(--bg-surface); color: var(--text-secondary);"{% endif %}>
+            Debited To
+        </a>
+        <a href="{{ url_for('sms_detector', filter='credit') }}"
+           class="px-3.5 py-1.5 rounded-full text-xs font-semibold no-underline border transition-colors
+           {% if tx_filter == 'credit' %}bg-emerald-600 text-white border-emerald-600{% else %}border-slate-200 dark:border-slate-700{% endif %}"
+           {% if tx_filter != 'credit' %}style="background-color: var(--bg-surface); color: var(--text-secondary);"{% endif %}>
+            Credited From
+        </a>
+    </div>
+
+    <!-- Actual Debited & Credited List -->
+    <div class="eo-card overflow-hidden">
+        {% if events %}
+        <!-- Mobile Native Feed -->
+        <div class="md:hidden divide-y" style="border-color: var(--border-color);">
+            {% for ev in events %}
+            <div class="p-4 space-y-2" style="border-color: var(--border-color);">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <span class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0
+                            {% if ev.tx_type == 'credit' %}bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600{% else %}bg-rose-50 dark:bg-rose-950/50 text-rose-600{% endif %}">
+                            <i data-lucide="{{ 'arrow-down-left' if ev.tx_type == 'credit' else 'arrow-up-right' }}" class="w-4 h-4"></i>
+                        </span>
+                        <div class="min-w-0">
+                            <p class="text-sm font-bold truncate" style="color: var(--text-primary);">
+                                {{ 'Credited from ' if ev.tx_type == 'credit' else 'Debited to ' }}{{ ev.counterparty }}
+                            </p>
+                            <p class="text-[11px]" style="color: var(--text-muted);">
+                                {{ ev.account_ref }} · {{ ev.payment_mode }} · {{ ev.created_at.strftime('%d %b, %H:%M') }}
+                            </p>
+                        </div>
+                    </div>
+                    <span class="text-sm font-extrabold font-mono-num shrink-0 {% if ev.tx_type == 'credit' %}text-emerald-600{% else %}text-rose-600{% endif %}">
+                        {{ '+' if ev.tx_type == 'credit' else '-' }}{{ currency_symbol }}{{ "{:,.2f}".format(ev.amount) }}
+                    </span>
+                </div>
+                <p class="text-[11px] font-mono-num p-2 rounded-lg truncate" style="background-color: var(--bg-subtle); color: var(--text-muted);">
+                    {{ ev.raw_text }}
+                </p>
+            </div>
+            {% endfor %}
+        </div>
+
+        <!-- Desktop Table -->
+        <div class="hidden md:block overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+                <thead>
+                    <tr class="border-b text-[11px] font-semibold uppercase tracking-wider"
+                        style="background-color: var(--bg-subtle); border-color: var(--border-color); color: var(--text-muted);">
+                        <th class="py-3 px-5">Detected At</th>
+                        <th class="py-3 px-5">Direction</th>
+                        <th class="py-3 px-5">Where Debited / Credited From</th>
+                        <th class="py-3 px-5">Account &amp; Mode</th>
+                        <th class="py-3 px-5">Raw SMS</th>
+                        <th class="py-3 px-5 text-right">Amount</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y text-sm" style="border-color: var(--border-color);">
+                    {% for ev in events %}
+                    <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors" style="border-color: var(--border-color);">
+                        <td class="py-3.5 px-5 font-mono-num text-xs whitespace-nowrap" style="color: var(--text-muted);">
+                            {{ ev.created_at.strftime('%d %b %Y, %H:%M') }}
+                        </td>
+                        <td class="py-3.5 px-5 whitespace-nowrap">
+                            {% if ev.tx_type == 'credit' %}
+                            <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">CREDITED</span>
+                            {% else %}
+                            <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">DEBITED</span>
+                            {% endif %}
+                        </td>
+                        <td class="py-3.5 px-5 font-bold whitespace-nowrap" style="color: var(--text-primary);">
+                            {{ ev.counterparty }}
+                            <span class="ml-1.5 text-xs font-medium px-2 py-0.5 rounded-md" style="background-color: var(--bg-subtle); color: var(--text-muted);">{{ ev.category }}</span>
+                        </td>
+                        <td class="py-3.5 px-5 text-xs whitespace-nowrap" style="color: var(--text-secondary);">
+                            {{ ev.account_ref }} · {{ ev.payment_mode }}
+                        </td>
+                        <td class="py-3.5 px-5 text-xs font-mono-num max-w-xs truncate" style="color: var(--text-muted);" title="{{ ev.raw_text }}">
+                            {{ ev.raw_text }}
+                        </td>
+                        <td class="py-3.5 px-5 text-right font-mono-num font-bold whitespace-nowrap {% if ev.tx_type == 'credit' %}text-emerald-600{% else %}text-rose-600{% endif %}">
+                            {{ '+' if ev.tx_type == 'credit' else '-' }}{{ currency_symbol }}{{ "{:,.2f}".format(ev.amount) }}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="p-12 text-center">
+            <i data-lucide="radio" class="w-10 h-10 mx-auto mb-3 opacity-35"></i>
+            <p class="text-sm font-semibold" style="color: var(--text-primary);">No SMS transactions detected yet</p>
+            <p class="text-xs mt-1" style="color: var(--text-muted);">Turn ON the detector above and test with a sample SMS or connect your phone forwarder.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    function smsFeedPage(initialEnabled) {
+        return {
+            enabled: initialEnabled,
+            busy: false,
+            simBusy: false,
+            sampleSms: 'Rs.450 debited from A/C XXXX via UPI to Swiggy',
+            simFeedback: '',
+            simError: false,
+            async toggleDetector() {
+                const nextState = !this.enabled;
+                const isInstalledMobile = window.eoIsInstalledMobileApp ? window.eoIsInstalledMobileApp() : false;
+
+                if (nextState && !isInstalledMobile) {
+                    this.simError = true;
+                    this.simFeedback = 'Install the ExpenseOrbit app on Android or iOS to use this feature.';
+                    window.dispatchEvent(new CustomEvent('eo-require-app'));
+                    return;
+                }
+
+                this.busy = true;
+                const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+                try {
+                    const res = await fetch('/api/sms/toggle', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': csrf,
+                            'X-ExpenseOrbit-Installed': isInstalledMobile ? '1' : '0'
+                        },
+                        body: JSON.stringify({ enabled: nextState, installed_app: isInstalledMobile })
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.success) {
+                        this.enabled = data.enabled;
+                        this.simError = false;
+                        this.simFeedback = data.message;
+                    } else if (data.requires_app) {
+                        this.enabled = false;
+                        this.simError = true;
+                        this.simFeedback = data.message;
+                        window.dispatchEvent(new CustomEvent('eo-require-app'));
+                    }
+                } finally {
+                    this.busy = false;
+                }
+            },
+            async simulateSms() {
+                if (!this.sampleSms.trim()) return;
+                const isInstalledMobile = window.eoIsInstalledMobileApp ? window.eoIsInstalledMobileApp() : false;
+
+                if (!isInstalledMobile) {
+                    this.simError = true;
+                    this.simFeedback = 'Install the ExpenseOrbit app on Android or iOS to use this feature.';
+                    window.dispatchEvent(new CustomEvent('eo-require-app'));
+                    return;
+                }
+
+                this.simBusy = true;
+                this.simFeedback = '';
+                this.simError = false;
+                const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+                try {
+                    const res = await fetch('/api/sms/simulate', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': csrf,
+                            'X-ExpenseOrbit-Installed': isInstalledMobile ? '1' : '0'
+                        },
+                        body: JSON.stringify({ sms_text: this.sampleSms, installed_app: isInstalledMobile })
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.success) {
+                        this.simFeedback = data.message;
+                        setTimeout(() => window.location.reload(), 650);
+                    } else {
+                        this.simError = true;
+                        this.simFeedback = data.message || 'Could not process SMS.';
+                        if (data.requires_app) {
+                            window.dispatchEvent(new CustomEvent('eo-require-app'));
+                        }
+                    }
+                } catch (e) {
+                    this.simError = true;
+                    this.simFeedback = 'Network error.';
+                } finally {
+                    this.simBusy = false;
+                }
+            }
+        };
+    }
+</script>
+{% endblock %}

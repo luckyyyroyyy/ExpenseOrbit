@@ -1,261 +1,668 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
+
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Expense Tracker Pro</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="theme-color" content="#4f46e5">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <title>{% block title %}ExpenseOrbit{% endblock %} — Personal Finance</title>
 
-    <!-- Font Awesome Icons -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-
-    <!-- Custom Styles (Cache Busted) -->
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?version=3.2">
-    
-    <!-- Google Fonts -->
+    <!-- Fonts: Plus Jakarta Sans + JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet">
 
-    <!-- Favicon -->
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
-
-    <!-- PWA -->
+    <!-- Favicon & PWA -->
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}?v=4">
     <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
-    <meta name="theme-color" content="#0f172a">
 
-    <style>
-        @keyframes slideDown {
-            from {
-                opacity: 0;
-                transform: translateY(-20px);
-            }
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
-        }
-
-        .flash {
-            padding: 12px;
-            margin-bottom: 20px;
-            border-radius: 8px;
-            animation: slideDown 0.5s ease;
-        }
-
-        .success {
-            background: #d4edda;
-            color: #155724;
-            border: 1px solid #c3e6cb;
-        }
-
-        .danger {
-            background: #f8d7da;
-            color: #721c24;
-            border: 1px solid #f5c6cb;
-        }
-
-        .info {
-            background: #d1ecf1;
-            color: #0c5460;
-            border: 1px solid #bee5eb;
-        }
-
-        .warning {
-            background: #fff3cd;
-            color: #856404;
-            border: 1px solid #ffeeba;
-        }
-    </style>
-</head>
-
-<body>
-    <!-- Offline Banner -->
-    <div id="offline-banner" style="display: none; background: rgba(239, 68, 68, 0.9); color: white; padding: 10px; text-align: center; font-weight: 500; position: sticky; top: 0; z-index: 9999; backdrop-filter: blur(10px);">
-        <i class="fas fa-wifi"></i> You are currently offline.
-    </div>
-
+    <!-- Prevent dark-theme flash: default is strictly LIGHT unless user explicitly switched to dark -->
     <script>
-        // Prevent theme flash
-        if (localStorage.getItem('theme') === 'light') {
-            document.body.classList.add('light-theme');
+        (function () {
+            const saved = localStorage.getItem('eo_theme');
+            if (saved === 'dark') {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            } else {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+        })();
+    </script>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: ['selector', '[data-theme="dark"]'],
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                        }
+                    }
+                }
+            }
         }
     </script>
-    
-    <!-- Navigation Bar -->
-    <nav class="navbar">
-        <div class="navbar-left">
-            <a href="/dashboard" class="navbar-brand">
-                <img src="{{ url_for('static', filename='logo.png') }}" alt="ExpenseOrbit Logo" class="navbar-logo">
-                ExpenseOrbit
-            </a>
-        </div>
 
-        <!-- Hamburger Button (Mobile) -->
-        <button class="hamburger" id="hamburger-btn" aria-label="Toggle navigation">
-            <span class="hamburger-line"></span>
-            <span class="hamburger-line"></span>
-            <span class="hamburger-line"></span>
-        </button>
+    <!-- Design System Tokens -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=4.2">
 
-        <div class="navbar-nav" id="navbar-nav">
-            <a href="/dashboard"><i class="fas fa-home"></i> <span class="nav-label">Dashboard</span></a>
-            
-            <!-- Transactions Dropdown -->
-            <div class="nav-dropdown">
-                <a href="#" onclick="toggleMenu('transactions-menu'); return false;">
-                    <i class="fas fa-exchange-alt"></i> <span class="nav-label">Transactions <i class="fas fa-caret-down" style="font-size: 12px; margin-left: 2px;"></i></span>
-                </a>
-                <div id="transactions-menu" class="dropdown-content">
-                    <a href="/add"><i class="fas fa-minus-circle" style="color: #ef4444; width: 16px;"></i> <span class="nav-label">Add Expense</span></a>
-                    <a href="/add_income"><i class="fas fa-plus-circle" style="color: #10b981; width: 16px;"></i> <span class="nav-label">Add Income</span></a>
-                </div>
-            </div>
+    <!-- HTMX, Alpine.js, ApexCharts, Lucide Icons -->
+    <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/apexcharts@4.1.0/dist/apexcharts.min.js"></script>
+    <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
 
-            <!-- Manage Dropdown -->
-            <div class="nav-dropdown">
-                <a href="#" onclick="toggleMenu('manage-menu'); return false;">
-                    <i class="fas fa-tasks"></i> <span class="nav-label">Manage <i class="fas fa-caret-down" style="font-size: 12px; margin-left: 2px;"></i></span>
-                </a>
-                <div id="manage-menu" class="dropdown-content">
-                    <a href="/categories"><i class="fas fa-tags" style="color: #3b82f6; width: 16px;"></i> <span class="nav-label">Categories</span></a>
-                    <a href="/goals"><i class="fas fa-bullseye" style="color: #f59e0b; width: 16px;"></i> <span class="nav-label">Goals</span></a>
-                    <a href="{{ url_for('subscriptions') }}"><i class="fas fa-calendar-alt" style="color: #8b5cf6; width: 16px;"></i> <span class="nav-label">Subscriptions</span></a>
-                </div>
-            </div>
-            
-            <!-- Reports Dropdown -->
-            <div class="nav-dropdown">
-                <a href="#" onclick="toggleMenu('report-submenu'); return false;">
-                    <i class="fas fa-file-export"></i> <span class="nav-label">Export <i class="fas fa-caret-down" style="font-size: 12px; margin-left: 2px;"></i></span>
-                </a>
-                <div id="report-submenu" class="dropdown-content">
-                    <a href="{{ url_for('download_report', month=request.args.get('month')) }}"><i class="fas fa-file-pdf" style="color: #ef4444; width: 16px;"></i> <span class="nav-label">As PDF</span></a>
-                    <a href="{{ url_for('export_csv', month=request.args.get('month')) }}"><i class="fas fa-file-csv" style="color: #10b981; width: 16px;"></i> <span class="nav-label">As CSV</span></a>
-                </div>
-            </div>
+<body class="antialiased selection:bg-indigo-100 selection:text-indigo-900" x-data="appShell()"
+    @eo-require-app.window="installAppModalOpen = true" @keydown.window.ctrl.k.prevent="openPalette()"
+    @keydown.window.meta.k.prevent="openPalette()"
+    @keydown.window.escape="paletteOpen = false; mobileSidebar = false; actionSheet = false; installAppModalOpen = false">
 
-            <!-- Profile Dropdown -->
-            <div class="nav-dropdown">
-                <a href="#" onclick="toggleMenu('profile-menu'); return false;" style="padding: 6px 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);">
-                    <i class="fas fa-user-circle" style="font-size: 18px;"></i> <i class="fas fa-caret-down" style="font-size: 12px; margin-left: 2px;"></i>
-                </a>
-                <div id="profile-menu" class="dropdown-content profile-menu-right">
-                    <a href="#" id="theme-toggle" title="Toggle Theme">
-                        <i class="fas fa-sun" id="theme-icon" style="color: #f59e0b; width: 16px;"></i> <span class="nav-label">Theme</span>
-                    </a>
-                    <a href="{{ url_for('settings') }}"><i class="fas fa-cog" style="color: #94a3b8; width: 16px;"></i> <span class="nav-label">Settings</span></a>
-                    <div style="height: 1px; background: rgba(255,255,255,0.1); margin: 5px 0;"></div>
-                    <a href="/logout" style="color: #ef4444;"><i class="fas fa-sign-out-alt" style="width: 16px;"></i> <span class="nav-label">Logout</span></a>
-                </div>
-            </div>
-            
-            <script>
-                function toggleMenu(menuId) {
-                    // Close all other menus first
-                    document.querySelectorAll('.dropdown-content').forEach(m => {
-                        if(m.id !== menuId) m.style.display = 'none';
-                    });
-                    const menu = document.getElementById(menuId);
-                    menu.style.display = menu.style.display === 'none' ? 'flex' : 'none';
-                }
-                
-                // Close menus when clicking outside
-                document.addEventListener('click', function(e) {
-                    if (!e.target.closest('.nav-dropdown')) {
-                        document.querySelectorAll('.dropdown-content').forEach(m => m.style.display = 'none');
-                    }
-                });
-            </script>
-        </div>
-    </nav>
-
-    <div class="container">
-
-        <!-- Flash Messages -->
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                <div style="position: fixed; top: 24px; right: 24px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; pointer-events: none;">
-                {% for category, message in messages %}
-                <div class="toast" style="position: relative; top: 0; right: 0; border-left-color: var(--{{ category if category in ['success', 'danger', 'warning', 'info'] else 'primary' }}); pointer-events: auto;">
-                    <i class="fas fa-{{ 'check-circle' if category == 'success' else 'exclamation-triangle' if category == 'warning' else 'info-circle' if category == 'info' else 'exclamation-circle' }}" style="color: var(--{{ category if category in ['success', 'danger', 'warning', 'info'] else 'primary' }}); font-size: 1.2rem;"></i>
-                    <span>{{ message }}</span>
-                </div>
-                {% endfor %}
-                </div>
-            {% endif %}
-        {% endwith %}
-
-        {% block content %}{% endblock %}
-
+    <!-- Offline Banner -->
+    <div id="offline-banner"
+        class="hidden sticky top-0 z-50 px-4 py-2 text-center text-xs font-semibold text-white bg-rose-600">
+        You are currently offline. New expenses will sync automatically when reconnected.
     </div>
 
-    <!-- Features Logic -->
+    <div class="min-h-screen flex">
+        <!-- Mobile Backdrop -->
+        <div x-show="mobileSidebar" x-cloak x-transition.opacity @click="mobileSidebar = false"
+            class="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm lg:hidden"></div>
+
+        <!-- Sidebar Navigation -->
+        <aside :class="mobileSidebar ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'"
+            class="fixed lg:sticky top-0 left-0 z-50 h-screen w-64 shrink-0 flex flex-col border-r transition-transform duration-200 ease-out"
+            style="background-color: var(--bg-surface); border-color: var(--border-color);">
+
+            <!-- Brand Header -->
+            <div class="h-16 px-5 flex items-center justify-between border-b"
+                style="border-color: var(--border-color);">
+                <a href="{{ url_for('index') }}" class="flex items-center gap-2.5 no-underline">
+                    <img src="{{ url_for('static', filename='logo.png') }}?v=4" alt="ExpenseOrbit"
+                        class="w-10 h-10 rounded-xl object-cover ring-1 ring-indigo-500/20">
+                    <div>
+                        <span class="font-bold text-base tracking-tight block leading-none"
+                            style="color: var(--text-primary);">ExpenseOrbit</span>
+                        <span class="text-[11px] font-medium" style="color: var(--text-muted);">Finance OS</span>
+                    </div>
+                </a>
+                <button @click="mobileSidebar = false"
+                    class="lg:hidden p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                    aria-label="Close menu">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- Primary Quick Action -->
+            <div class="p-4">
+                <a href="{{ url_for('add_expense') }}" class="eo-btn-primary w-full">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    <span>New Expense</span>
+                </a>
+            </div>
+
+            <!-- Grouped Nav Links -->
+            <nav class="flex-1 px-3 pb-4 space-y-5 overflow-y-auto">
+                <div>
+                    <p class="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider"
+                        style="color: var(--text-muted);">Overview</p>
+                    <div class="space-y-0.5">
+                        <a href="{{ url_for('index') }}"
+                            class="eo-nav-link {% if active_endpoint == 'index' %}active{% endif %}">
+                            <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+                            <span>Dashboard</span>
+                        </a>
+                        <a href="{{ url_for('transactions') }}"
+                            class="eo-nav-link {% if active_endpoint in ['transactions', 'edit_expense', 'edit_income'] %}active{% endif %}">
+                            <i data-lucide="arrow-left-right" class="w-4 h-4"></i>
+                            <span>Transactions</span>
+                        </a>
+                        <a href="{{ url_for('report_page') }}"
+                            class="eo-nav-link {% if active_endpoint == 'report_page' %}active{% endif %}">
+                            <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+                            <span>Reports & Export</span>
+                        </a>
+                    </div>
+                </div>
+
+                <div>
+                    <p class="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider"
+                        style="color: var(--text-muted);">Record</p>
+                    <div class="space-y-0.5">
+                        <a href="{{ url_for('add_expense') }}"
+                            class="eo-nav-link {% if active_endpoint == 'add_expense' %}active{% endif %}">
+                            <i data-lucide="receipt" class="w-4 h-4"></i>
+                            <span>Expense & AI Scan</span>
+                        </a>
+                        <a href="{{ url_for('add_income') }}"
+                            class="eo-nav-link {% if active_endpoint == 'add_income' %}active{% endif %}">
+                            <i data-lucide="wallet" class="w-4 h-4"></i>
+                            <span>Log Income</span>
+                        </a>
+                        <a href="{{ url_for('add_auto_expense') }}"
+                            class="eo-nav-link {% if active_endpoint == 'add_auto_expense' %}active{% endif %}">
+                            <i data-lucide="message-square-text" class="w-4 h-4"></i>
+                            <span>SMS Smart Import</span>
+                        </a>
+                        <a href="{{ url_for('sms_detector') }}"
+                            class="eo-nav-link {% if active_endpoint == 'sms_detector' %}active{% endif %}">
+                            <i data-lucide="radio" class="w-4 h-4"></i>
+                            <span>Live SMS Detector</span>
+                        </a>
+                    </div>
+                </div>
+
+                <div>
+                    <p class="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider"
+                        style="color: var(--text-muted);">Planning</p>
+                    <div class="space-y-0.5">
+                        <a href="{{ url_for('set_budget') }}"
+                            class="eo-nav-link {% if active_endpoint == 'set_budget' %}active{% endif %}">
+                            <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+                            <span>Budgets</span>
+                        </a>
+                        <a href="{{ url_for('subscriptions') }}"
+                            class="eo-nav-link {% if active_endpoint in ['subscriptions', 'add_subscription'] %}active{% endif %}">
+                            <i data-lucide="repeat" class="w-4 h-4"></i>
+                            <span>Subscriptions</span>
+                        </a>
+                        <a href="{{ url_for('goals') }}"
+                            class="eo-nav-link {% if active_endpoint == 'goals' %}active{% endif %}">
+                            <i data-lucide="target" class="w-4 h-4"></i>
+                            <span>Savings Goals</span>
+                        </a>
+                        <a href="{{ url_for('view_categories') }}"
+                            class="eo-nav-link {% if active_endpoint == 'view_categories' %}active{% endif %}">
+                            <i data-lucide="tags" class="w-4 h-4"></i>
+                            <span>Categories</span>
+                        </a>
+                    </div>
+                </div>
+            </nav>
+
+            <!-- Sidebar Footer: User & Settings -->
+            <div class="p-3 border-t space-y-1" style="border-color: var(--border-color);">
+                <a href="{{ url_for('settings') }}"
+                    class="eo-nav-link {% if active_endpoint == 'settings' %}active{% endif %}">
+                    <i data-lucide="settings" class="w-4 h-4"></i>
+                    <span>Settings</span>
+                    <span class="ml-auto text-[11px] font-mono-num px-1.5 py-0.5 rounded"
+                        style="background-color: var(--bg-subtle); color: var(--text-muted);">{{ currency_code }}</span>
+                </a>
+                <a href="{{ url_for('logout') }}"
+                    class="eo-nav-link text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30">
+                    <i data-lucide="log-out" class="w-4 h-4"></i>
+                    <span>Sign out</span>
+                </a>
+            </div>
+        </aside>
+
+        <!-- Main Workspace -->
+        <div class="flex-1 flex flex-col min-w-0">
+            <!-- Top Utility Header -->
+            <header
+                class="sticky top-0 z-30 h-14 sm:h-16 px-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2 border-b backdrop-blur-md"
+                style="background-color: var(--bg-glass); border-color: var(--border-color);">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <button @click="mobileSidebar = true"
+                        class="lg:hidden eo-tap w-10 h-10 rounded-xl border flex items-center justify-center shrink-0"
+                        style="border-color: var(--border-color);" aria-label="Open menu">
+                        <i data-lucide="menu" class="w-5 h-5"></i>
+                    </button>
+
+                    <!-- Mobile Brand Title -->
+                    <a href="{{ url_for('index') }}" class="lg:hidden flex items-center gap-2 no-underline min-w-0">
+                        <img src="{{ url_for('static', filename='logo.png') }}?v=4" alt="ExpenseOrbit"
+                            class="w-9 h-9 rounded-lg object-cover shrink-0">
+                        <span class="font-bold text-sm tracking-tight truncate"
+                            style="color: var(--text-primary);">ExpenseOrbit</span>
+                    </a>
+
+                    <!-- Ctrl+K Command Palette Trigger -->
+                    <button @click="openPalette()"
+                        class="hidden sm:flex items-center gap-3 px-3.5 py-2 rounded-xl border text-sm transition-colors w-56 md:w-80 text-left"
+                        style="background-color: var(--bg-subtle); border-color: var(--border-color); color: var(--text-muted);">
+                        <i data-lucide="search" class="w-4 h-4 shrink-0"></i>
+                        <span class="truncate flex-1">Quick add or jump...</span>
+                        <kbd class="px-1.5 py-0.5 text-[11px] font-mono-num font-semibold rounded border"
+                            style="background-color: var(--bg-surface); border-color: var(--border-strong); color: var(--text-secondary);">⌘K</kbd>
+                    </button>
+                </div>
+
+                <div class="flex items-center gap-1.5 sm:gap-3 shrink-0">
+                    <button @click="openPalette()"
+                        class="sm:hidden eo-tap inline-flex items-center gap-1 px-2.5 h-10 rounded-xl border text-xs font-semibold"
+                        style="background-color: var(--brand-primary-soft); border-color: rgba(79,70,229,0.2); color: var(--brand-primary);"
+                        aria-label="Quick command">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                        <span>Quick</span>
+                    </button>
+
+                    <a href="{{ url_for('add_income') }}"
+                        class="hidden md:inline-flex eo-btn-secondary !py-1.5 !px-3 !text-xs">
+                        <i data-lucide="plus-circle" class="w-3.5 h-3.5 text-emerald-600"></i>
+                        <span>Income</span>
+                    </a>
+
+                    <!-- Light / Dark Mode Switch (Light Default) -->
+                    <button @click="toggleTheme()" class="p-2 rounded-xl border transition-colors"
+                        style="background-color: var(--bg-surface); border-color: var(--border-color); color: var(--text-secondary);"
+                        :title="darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'" aria-label="Toggle theme">
+                        <i x-show="!darkMode" data-lucide="moon" class="w-4 h-4"></i>
+                        <i x-show="darkMode" x-cloak data-lucide="sun" class="w-4 h-4 text-amber-400"></i>
+                    </button>
+
+                    <!-- User Chip -->
+                    <a href="{{ url_for('settings') }}"
+                        class="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full border no-underline transition-colors"
+                        style="background-color: var(--bg-surface); border-color: var(--border-color);">
+                        <span
+                            class="w-7 h-7 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center uppercase">
+                            {{ (session.get('user_name', 'U')[:1]) }}
+                        </span>
+                        <span class="hidden sm:inline text-xs font-semibold truncate max-w-[110px]"
+                            style="color: var(--text-primary);">
+                            {{ session.get('user_name', 'Account') }}
+                        </span>
+                    </a>
+                </div>
+            </header>
+
+            <!-- Flash Toasts -->
+            {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+            <div class="fixed top-20 right-4 sm:right-6 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+                {% for category, message in messages %}
+                <div x-data="{ show: true }" x-show="show" x-init="setTimeout(() => show = false, 4500)" x-transition
+                    class="eo-toast pointer-events-auto eo-card px-4 py-3 flex items-start gap-3 border-l-4
+                         {% if category == 'success' %}border-l-emerald-500{% elif category == 'danger' %}border-l-rose-500{% elif category == 'warning' %}border-l-amber-500{% else %}border-l-indigo-500{% endif %}">
+                    <i data-lucide="{{ 'check-circle-2' if category == 'success' else 'alert-triangle' if category == 'warning' else 'alert-circle' if category == 'danger' else 'info' }}"
+                        class="w-4 h-4 mt-0.5 shrink-0 {% if category == 'success' %}text-emerald-600{% elif category == 'danger' %}text-rose-600{% elif category == 'warning' %}text-amber-600{% else %}text-indigo-600{% endif %}"></i>
+                    <span class="text-sm font-medium flex-1" style="color: var(--text-primary);">{{ message }}</span>
+                    <button @click="show = false" class="text-slate-400 hover:text-slate-600"><i data-lucide="x"
+                            class="w-3.5 h-3.5"></i></button>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+            {% endwith %}
+
+            <!-- Page Content -->
+            <main class="flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-10 max-w-7xl w-full mx-auto">
+                {% block content %}{% endblock %}
+            </main>
+        </div>
+    </div>
+
+    <!-- Mobile Bottom Navigation (Safe-Area Aware) -->
+    <nav class="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t grid grid-cols-5 items-center px-1 pt-1.5 pb-safe backdrop-blur-md"
+        style="background-color: var(--bg-glass); border-color: var(--border-color);">
+        <a href="{{ url_for('index') }}"
+            class="eo-tap flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium no-underline {% if active_endpoint == 'index' %}text-indigo-600 font-bold{% else %}text-slate-500{% endif %}">
+            <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
+            <span>Home</span>
+        </a>
+        <a href="{{ url_for('transactions') }}"
+            class="eo-tap flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium no-underline {% if active_endpoint in ['transactions', 'edit_expense', 'edit_income'] %}text-indigo-600 font-bold{% else %}text-slate-500{% endif %}">
+            <i data-lucide="arrow-left-right" class="w-5 h-5"></i>
+            <span>Ledger</span>
+        </a>
+        <button type="button" @click="actionSheet = true" class="eo-tap flex flex-col items-center justify-center -mt-5"
+            aria-label="Quick Actions">
+            <span
+                class="w-12 h-12 rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-600/35 flex items-center justify-center ring-4 ring-white dark:ring-slate-900">
+                <i data-lucide="plus" class="w-6 h-6"></i>
+            </span>
+        </button>
+        <a href="{{ url_for('goals') }}"
+            class="eo-tap flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium no-underline {% if active_endpoint == 'goals' %}text-indigo-600 font-bold{% else %}text-slate-500{% endif %}">
+            <i data-lucide="target" class="w-5 h-5"></i>
+            <span>Goals</span>
+        </a>
+        <a href="{{ url_for('report_page') }}"
+            class="eo-tap flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium no-underline {% if active_endpoint == 'report_page' %}text-indigo-600 font-bold{% else %}text-slate-500{% endif %}">
+            <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+            <span>Reports</span>
+        </a>
+    </nav>
+
+    <!-- Native Mobile Slide-Up Action Sheet -->
+    <div x-show="actionSheet" x-cloak x-transition.opacity
+        class="lg:hidden fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-sm">
+        <div @click.outside="actionSheet = false" x-transition:enter="transition ease-out duration-200"
+            x-transition:enter-start="translate-y-full" x-transition:enter-end="translate-y-0"
+            class="w-full max-w-lg rounded-t-3xl p-5 pb-8 border-t space-y-4"
+            style="background-color: var(--bg-surface); border-color: var(--border-color); box-shadow: var(--shadow-lg);">
+            <div class="w-10 h-1 rounded-full mx-auto" style="background-color: var(--border-strong);"></div>
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-bold" style="color: var(--text-primary);">Quick Actions</h3>
+                <button @click="actionSheet = false" class="p-1.5 rounded-lg" style="color: var(--text-muted);"
+                    aria-label="Close">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <a href="{{ url_for('add_expense') }}"
+                    class="eo-tap p-4 rounded-2xl border flex items-center gap-3 no-underline"
+                    style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <span
+                        class="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 flex items-center justify-center shrink-0">
+                        <i data-lucide="receipt" class="w-5 h-5"></i>
+                    </span>
+                    <div>
+                        <p class="text-sm font-bold" style="color: var(--text-primary);">Expense</p>
+                        <p class="text-[11px]" style="color: var(--text-muted);">Manual or OCR</p>
+                    </div>
+                </a>
+
+                <a href="{{ url_for('add_income') }}"
+                    class="eo-tap p-4 rounded-2xl border flex items-center gap-3 no-underline"
+                    style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <span
+                        class="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center shrink-0">
+                        <i data-lucide="wallet" class="w-5 h-5"></i>
+                    </span>
+                    <div>
+                        <p class="text-sm font-bold" style="color: var(--text-primary);">Income</p>
+                        <p class="text-[11px]" style="color: var(--text-muted);">Log payout</p>
+                    </div>
+                </a>
+
+                <button type="button" @click="actionSheet = false; openPalette()"
+                    class="eo-tap p-4 rounded-2xl border flex items-center gap-3 text-left"
+                    style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <span
+                        class="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 flex items-center justify-center shrink-0">
+                        <i data-lucide="sparkles" class="w-5 h-5"></i>
+                    </span>
+                    <div>
+                        <p class="text-sm font-bold" style="color: var(--text-primary);">Quick Log</p>
+                        <p class="text-[11px]" style="color: var(--text-muted);">Natural text</p>
+                    </div>
+                </button>
+
+                <a href="{{ url_for('add_auto_expense') }}"
+                    class="eo-tap p-4 rounded-2xl border flex items-center gap-3 no-underline"
+                    style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <span
+                        class="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center shrink-0">
+                        <i data-lucide="message-square-text" class="w-5 h-5"></i>
+                    </span>
+                    <div>
+                        <p class="text-sm font-bold" style="color: var(--text-primary);">SMS Import</p>
+                        <p class="text-[11px]" style="color: var(--text-muted);">Paste alert</p>
+                    </div>
+                </a>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 pt-1">
+                <a href="{{ url_for('set_budget') }}" class="eo-btn-secondary !text-xs">Budgets</a>
+                <a href="{{ url_for('subscriptions') }}" class="eo-btn-secondary !text-xs">Subscriptions</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Ctrl+K Command Palette & Natural Language Quick Add Modal -->
+    <div x-show="paletteOpen" x-cloak x-transition.opacity
+        class="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-slate-900/50 backdrop-blur-sm">
+        <div @click.outside="paletteOpen = false" class="w-full max-w-xl eo-card overflow-hidden"
+            style="box-shadow: var(--shadow-lg);">
+            <div class="p-4 border-b flex items-center gap-3" style="border-color: var(--border-color);">
+                <i data-lucide="sparkles" class="w-5 h-5 text-indigo-600 shrink-0"></i>
+                <input x-ref="paletteInput" x-model="paletteQuery" @keydown.enter.prevent="submitQuickCommand()"
+                    type="text" placeholder="Type '450 Swiggy food today' or jump..."
+                    class="w-full bg-transparent border-0 focus:outline-none text-base font-medium"
+                    style="color: var(--text-primary);">
+                <button @click="submitQuickCommand()" :disabled="quickLoading"
+                    class="eo-btn-primary !py-1.5 !px-3 !text-xs shrink-0">
+                    <span x-text="quickLoading ? 'Saving...' : 'Quick Log'"></span>
+                </button>
+            </div>
+
+            <!-- Status / Feedback -->
+            <div x-show="quickMessage" x-cloak class="px-4 py-2 text-xs font-medium border-b"
+                :class="quickError ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'"
+                style="border-color: var(--border-color);" x-text="quickMessage"></div>
+
+            <!-- Hint + Navigation Shortcuts -->
+            <div class="p-3 max-h-80 overflow-y-auto space-y-3">
+                <div class="px-2 py-1.5 rounded-lg text-xs flex items-center justify-between"
+                    style="background-color: var(--bg-subtle); color: var(--text-muted);">
+                    <span>Natural language examples: <strong style="color: var(--text-secondary);">450 Swiggy
+                            today</strong> · <strong style="color: var(--text-secondary);">+25000 Salary
+                            income</strong></span>
+                    <span class="font-mono-num">↵ Enter</span>
+                </div>
+
+                <div>
+                    <p class="px-2 mb-1 text-[11px] font-semibold uppercase tracking-wider"
+                        style="color: var(--text-muted);">Jump to</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                        <template x-for="item in filteredNav()" :key="item.url">
+                            <a :href="item.url" class="eo-nav-link !py-2">
+                                <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+                                <span x-text="item.label"></span>
+                            </a>
+                        </template>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Install App Required Modal (Android & iOS Only for Live SMS Detector) -->
+    <div x-show="installAppModalOpen" x-cloak x-transition.opacity
+        class="fixed inset-0 z-50 flex items-center justify-center px-4 bg-slate-900/60 backdrop-blur-sm">
+        <div @click.outside="installAppModalOpen = false" class="w-full max-w-md eo-card p-6 space-y-4"
+            style="box-shadow: var(--shadow-lg);">
+            <div class="flex items-start justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <span
+                        class="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 flex items-center justify-center shrink-0">
+                        <i data-lucide="smartphone" class="w-5 h-5"></i>
+                    </span>
+                    <div>
+                        <h3 class="text-base font-extrabold" style="color: var(--text-primary);">Install the App to Use
+                            This Feature</h3>
+                        <p class="text-xs font-medium text-indigo-600">Android &amp; iOS Installed App Only</p>
+                    </div>
+                </div>
+                <button type="button" @click="installAppModalOpen = false" class="p-1.5 rounded-lg"
+                    style="color: var(--text-muted);" aria-label="Close">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <p class="text-sm leading-relaxed" style="color: var(--text-secondary);">
+                <strong>Live SMS Detector</strong> cannot be turned on from the website. Install the ExpenseOrbit app on
+                your <strong>Android</strong> or <strong>iOS</strong> device and open it from your home screen to enable
+                this feature.
+            </p>
+
+            <div class="space-y-2.5 text-xs">
+                <div class="p-3 rounded-xl border"
+                    style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <p class="font-bold mb-1" style="color: var(--text-primary);">Android (Chrome)</p>
+                    <p style="color: var(--text-muted);">Open ExpenseOrbit in Chrome → tap <strong>⋮ Menu</strong> →
+                        <strong>Install app</strong> (or Add to Home screen), then open the installed app.
+                    </p>
+                </div>
+                <div class="p-3 rounded-xl border"
+                    style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <p class="font-bold mb-1" style="color: var(--text-primary);">iPhone / iPad (Safari)</p>
+                    <p style="color: var(--text-muted);">Open ExpenseOrbit in Safari → tap <strong>Share</strong> →
+                        <strong>Add to Home Screen</strong>, then launch it from your home screen.
+                    </p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2.5 pt-1">
+                <button type="button" x-show="canPromptInstall" x-cloak @click="triggerPwaInstall()"
+                    class="eo-btn-primary flex-1 !py-2.5">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    <span>Install App Now</span>
+                </button>
+                <button type="button" @click="installAppModalOpen = false" class="eo-btn-secondary flex-1 !py-2.5">
+                    <span>Got It</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Global App Shell Scripts -->
     <script>
-        // --- Mobile Hamburger Menu ---
-        const hamburgerBtn = document.getElementById('hamburger-btn');
-        const navbarNav = document.getElementById('navbar-nav');
-        
-        if (hamburgerBtn && navbarNav) {
-            hamburgerBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                hamburgerBtn.classList.toggle('active');
-                navbarNav.classList.toggle('open');
-            });
+        window.eoDeferredInstallPrompt = null;
 
-            // Close menu when clicking a normal link
-            navbarNav.querySelectorAll('a').forEach(link => {
-                link.addEventListener('click', () => {
-                    if (link.id === 'theme-toggle' || link.hasAttribute('onclick')) return;
-                    hamburgerBtn.classList.remove('active');
-                    navbarNav.classList.remove('open');
-                });
-            });
+        window.eoIsInstalledMobileApp = function () {
+            const ua = navigator.userAgent || '';
+            const isMobileOS = /Android|iPhone|iPad|iPod/i.test(ua)
+                || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+            const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+                || window.navigator.standalone === true
+                || document.referrer.startsWith('android-app://');
+            const isNativeWrapper = Boolean(
+                window.Capacitor?.isNativePlatform?.()
+                || window.ReactNativeWebView
+                || window.AndroidBridge
+            );
+            return isMobileOS && (isStandalone || isNativeWrapper);
+        };
 
-            // Close menu when clicking outside
-            document.addEventListener('click', (e) => {
-                if (!navbarNav.contains(e.target) && !hamburgerBtn.contains(e.target)) {
-                    hamburgerBtn.classList.remove('active');
-                    navbarNav.classList.remove('open');
+        function appShell() {
+            return {
+                mobileSidebar: false,
+                actionSheet: false,
+                paletteOpen: false,
+                installAppModalOpen: false,
+                canPromptInstall: false,
+                init() {
+                    window.addEventListener('beforeinstallprompt', (e) => {
+                        const ua = navigator.userAgent || '';
+                        const isMobileOS = /Android|iPhone|iPad|iPod/i.test(ua);
+                        e.preventDefault();
+                        window.eoDeferredInstallPrompt = e;
+                        this.canPromptInstall = isMobileOS;
+                    });
+                },
+                async triggerPwaInstall() {
+                    if (!window.eoDeferredInstallPrompt) return;
+                    window.eoDeferredInstallPrompt.prompt();
+                    await window.eoDeferredInstallPrompt.userChoice;
+                    window.eoDeferredInstallPrompt = null;
+                    this.canPromptInstall = false;
+                },
+                paletteQuery: '',
+                quickLoading: false,
+                quickMessage: '',
+                quickError: false,
+                darkMode: document.documentElement.getAttribute('data-theme') === 'dark',
+                navItems: [
+                    { label: 'Dashboard Overview', url: '{{ url_for("index") }}' },
+                    { label: 'All Transactions', url: '{{ url_for("transactions") }}' },
+                    { label: 'Add Expense / AI Receipt Scan', url: '{{ url_for("add_expense") }}' },
+                    { label: 'Log Income', url: '{{ url_for("add_income") }}' },
+                    { label: 'SMS Smart Import', url: '{{ url_for("add_auto_expense") }}' },
+                    { label: 'Live SMS Detector (Debits & Credits)', url: '{{ url_for("sms_detector") }}' },
+                    { label: 'Monthly Budgets', url: '{{ url_for("set_budget") }}' },
+                    { label: 'Recurring Subscriptions', url: '{{ url_for("subscriptions") }}' },
+                    { label: 'Savings Goals', url: '{{ url_for("goals") }}' },
+                    { label: 'Categories', url: '{{ url_for("view_categories") }}' },
+                    { label: 'Analytics & PDF Reports', url: '{{ url_for("report_page") }}' },
+                    { label: 'Settings & Currency', url: '{{ url_for("settings") }}' }
+                ],
+                toggleTheme() {
+                    this.darkMode = !this.darkMode;
+                    const theme = this.darkMode ? 'dark' : 'light';
+                    document.documentElement.setAttribute('data-theme', theme);
+                    localStorage.setItem('eo_theme', theme);
+                    window.dispatchEvent(new CustomEvent('eo-theme-changed', { detail: { theme } }));
+                },
+                openPalette() {
+                    this.paletteOpen = true;
+                    this.quickMessage = '';
+                    this.quickError = false;
+                    this.$nextTick(() => this.$refs.paletteInput?.focus());
+                },
+                filteredNav() {
+                    const q = this.paletteQuery.trim().toLowerCase();
+                    if (!q || /\d/.test(q)) return this.navItems;
+                    return this.navItems.filter(i => i.label.toLowerCase().includes(q));
+                },
+                async submitQuickCommand() {
+                    const text = this.paletteQuery.trim();
+                    if (!text) return;
+
+                    // If no digit, treat as navigation jump if there's a match
+                    if (!/\d/.test(text)) {
+                        const matches = this.filteredNav();
+                        if (matches.length > 0) {
+                            window.location.href = matches[0].url;
+                            return;
+                        }
+                    }
+
+                    this.quickLoading = true;
+                    this.quickMessage = '';
+                    this.quickError = false;
+                    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+                    try {
+                        const res = await fetch('/api/quick_add', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+                            body: JSON.stringify({ text })
+                        });
+                        const data = await res.json();
+                        if (res.ok && data.success) {
+                            this.quickMessage = data.message;
+                            this.paletteQuery = '';
+                            setTimeout(() => window.location.reload(), 650);
+                        } else {
+                            this.quickError = true;
+                            this.quickMessage = data.message || 'Could not parse command.';
+                        }
+                    } catch (e) {
+                        this.quickError = true;
+                        this.quickMessage = 'Network error while saving.';
+                    } finally {
+                        this.quickLoading = false;
+                    }
                 }
-            });
+            };
         }
 
-        // --- Theme Toggle ---
-        const themeToggle = document.getElementById('theme-toggle');
-        const themeIcon = document.getElementById('theme-icon');
-        
-        if (themeToggle && themeIcon) {
-            // Update icon on page load
-            if (document.body.classList.contains('light-theme')) {
-                themeIcon.classList.replace('fa-sun', 'fa-moon');
-            }
+        document.addEventListener('DOMContentLoaded', () => {
+            if (window.lucide) lucide.createIcons();
+        });
+        document.body.addEventListener('htmx:afterSwap', () => {
+            if (window.lucide) lucide.createIcons();
+        });
 
-            themeToggle.addEventListener('click', (e) => {
-                e.preventDefault();
-                document.body.classList.toggle('light-theme');
-                
-                if (document.body.classList.contains('light-theme')) {
-                    localStorage.setItem('theme', 'light');
-                    themeIcon.classList.replace('fa-sun', 'fa-moon');
-                } else {
-                    localStorage.setItem('theme', 'dark');
-                    themeIcon.classList.replace('fa-moon', 'fa-sun');
-                }
-            });
-        }
-
-        // --- PWA Service Worker ---
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
-                // Hardcoded path since this file must load at root usually, but passing via static is fine for standard assets. 
-                // Wait, service worker scope depends on location. It should be at root. 
-                // We'll put sw.js in root or serve it via a route to give it root scope.
-                navigator.serviceWorker.register('/sw.js')
-                    .catch(err => console.log('SW Registration failed: ', err));
+                navigator.serviceWorker.register('/sw.js').catch(err => console.log('SW failed:', err));
             });
         }
     </script>
     <script src="{{ url_for('static', filename='offline.js') }}"></script>
+    {% block scripts %}{% endblock %}
 </body>
+
 </html>

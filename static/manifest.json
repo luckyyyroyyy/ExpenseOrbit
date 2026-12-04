@@ -1,11 +1,11 @@
 {
-  "name": "ExpenseOrbit Tracker",
+  "name": "ExpenseOrbit — Personal Finance",
   "short_name": "ExpenseOrbit",
-  "description": "Modern Expense Tracking Web Application",
+  "description": "Intelligent Personal Finance, Receipt OCR & Cashflow Forecasting",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0f172a",
-  "theme_color": "#0f172a",
+  "background_color": "#f8fafc",
+  "theme_color": "#4f46e5",
   "orientation": "portrait",
   "icons": [
     {

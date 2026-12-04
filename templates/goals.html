@@ -1,108 +1,100 @@
 {% extends 'base.html' %}
+{% block title %}Savings Goals{% endblock %}
+
 {% block content %}
-
-
-<div class="page-header" style="margin-bottom: 30px;">
-    <h1><i class="fas fa-bullseye"></i> Savings Goals</h1>
-    <p class="page-subtitle">Allocate your funds into specific mental pots.</p>
+<div class="mb-6">
+    <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight" style="color: var(--text-primary);">Savings Goals</h1>
+    <p class="text-sm mt-1" style="color: var(--text-muted);">Create dedicated funding pots and track milestones toward your targets.</p>
 </div>
 
-<!-- Add Goal Form -->
-<div class="card" style="margin-bottom: 40px; border-top: 4px solid var(--info);">
-    <h3><i class="fas fa-plus"></i> Create New Goal</h3>
-    <form method="POST" action="/add_goal" style="display: flex; gap: 15px; flex-wrap: wrap; align-items: flex-end; margin-top: 20px;">
-        
-        <div class="form-group" style="margin-bottom: 0; flex: 2; min-width: 200px;">
-            <label>Goal Name</label>
-            <input type="text" name="name" required placeholder="e.g. Vacation, New Car">
+<!-- Create Goal Card -->
+<div class="eo-card p-6 mb-6">
+    <h2 class="text-sm font-bold uppercase tracking-wider mb-4" style="color: var(--text-muted);">Create New Funding Pot</h2>
+    <form method="POST" action="/add_goal" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="lg:col-span-4">
+            <label class="block text-xs font-semibold mb-1.5" style="color: var(--text-secondary);">Goal Name</label>
+            <input type="text" name="name" required placeholder="e.g. Emergency Fund, MacBook" class="eo-input !py-2.5">
         </div>
 
-        <div class="form-group" style="margin-bottom: 0; flex: 1; min-width: 150px;">
-            <label>Target Amount</label>
-            <div style="display: flex;">
-                <span style="display: flex; align-items: center; padding: 0 14px; background: rgba(15, 23, 42, 0.6); border: 1px solid var(--border-color); border-right: none; border-radius: 8px 0 0 8px; color: var(--text-muted);">₹</span>
-                <input type="number" name="target_amount" step="0.01" required placeholder="0.00" style="border-radius: 0 8px 8px 0;">
-            </div>
-        </div>
-        
-        <div class="form-group" style="margin-bottom: 0; flex: 1; min-width: 150px;">
-            <label>Deadline (Optional)</label>
-            <input type="date" name="deadline">
+        <div class="lg:col-span-3">
+            <label class="block text-xs font-semibold mb-1.5" style="color: var(--text-secondary);">Target ({{ currency_symbol }})</label>
+            <input type="number" name="target_amount" step="0.01" min="0.01" required placeholder="0.00" class="eo-input !py-2.5 font-mono-num">
         </div>
 
-        <div class="form-group" style="margin-bottom: 0; flex: 0.5; min-width: 80px;">
-            <label>Color</label>
-            <input type="color" name="color" value="#0ea5e9" style="padding: 2px; height: 50px; cursor: pointer; width: 100%;">
+        <div class="lg:col-span-2">
+            <label class="block text-xs font-semibold mb-1.5" style="color: var(--text-secondary);">Deadline</label>
+            <input type="date" name="deadline" class="eo-input !py-2.5 font-mono-num">
         </div>
 
-        <button type="submit" class="btn btn-secondary" style="height: 50px;"><i class="fas fa-flag-checkered"></i> Start Goal</button>
+        <div class="lg:col-span-1">
+            <label class="block text-xs font-semibold mb-1.5" style="color: var(--text-secondary);">Color</label>
+            <input type="color" name="color" value="#059669" class="eo-input !p-1 !h-[42px] cursor-pointer">
+        </div>
+
+        <div class="lg:col-span-2">
+            <button type="submit" class="eo-btn-primary w-full !h-[42px]">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>Start Goal</span>
+            </button>
+        </div>
     </form>
 </div>
 
-<!-- Existing Goals Grid -->
-<h3 style="margin-bottom: 20px;"><i class="fas fa-piggy-bank"></i> Your Funding Pots</h3>
-<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 24px;">
+<!-- Goals Grid -->
+<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
     {% for goal in goals %}
-    <div class="card" style="padding: 24px; position: relative;">
-        <!-- Delete Button -->
-        <form method="POST" action="/delete_goal/{{ goal.id }}" style="position: absolute; top: 15px; right: 15px; margin: 0;" onsubmit="return confirm('Delete this savings goal?');">
-            <button type="submit" title="Delete Goal" style="background: transparent; border: none; color: var(--text-muted); cursor: pointer; padding: 5px;">
-                <i class="fas fa-times"></i>
-            </button>
-        </form>
+    <div class="eo-card eo-card-hover p-5 flex flex-col justify-between gap-4">
+        <div>
+            <div class="flex items-start justify-between gap-2">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h3 class="text-base font-bold" style="color: var(--text-primary);">{{ goal.name }}</h3>
+                        {% if goal.progress_pct >= 100 %}
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">REACHED</span>
+                        {% endif %}
+                    </div>
+                    <p class="text-xs mt-1 font-mono-num" style="color: var(--text-muted);">
+                        Target: {{ currency_symbol }}{{ "{:,.2f}".format(goal.target_amount) }}
+                        {% if goal.deadline %} · Due {{ goal.deadline.strftime('%d %b %Y') }}{% endif %}
+                    </p>
+                </div>
 
-        <h4 style="margin: 0; font-size: 18px; color: var(--text-primary); margin-bottom: 5px;">{{ goal.name }}</h4>
-        <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 20px;">
-            Target: ₹{{ "{:,.2f}".format(goal.target_amount) }}
-            {% if goal.deadline %} | By: {{ goal.deadline.strftime('%d %b %Y') }}{% endif %}
-        </p>
-
-        <!-- Progress Bar -->
-        <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 14px; font-weight: 600;">
-            <span style="color: {{ goal.color }};">₹{{ "{:,.2f}".format(goal.current_amount) }}</span>
-            <span style="color: var(--text-secondary);">{{ goal.progress_pct }}%</span>
-        </div>
-        <div style="height: 12px; background: rgba(15, 23, 42, 0.4); border-radius: 6px; overflow: hidden; margin-bottom: 20px; border: 1px solid var(--border-color);">
-            <div style="height: 100%; background: {{ goal.color }}; width: {{ goal.progress_pct }}%; border-radius: 6px; transition: width 1.5s cubic-bezier(0.175, 0.885, 0.32, 1.275); box-shadow: 0 0 10px {{ goal.color }}80;"></div>
-        </div>
-
-        <!-- Add Funds Form -->
-        <form method="POST" action="/fund_goal/{{ goal.id }}" style="display: flex; gap: 10px;">
-            <div style="display: flex; flex: 1;">
-                <span style="display: flex; align-items: center; padding: 0 10px; background: rgba(15, 23, 42, 0.4); border: 1px solid var(--border-color); border-right: none; border-radius: 6px 0 0 6px; color: var(--text-muted); font-size: 13px;">₹</span>
-                <input type="number" name="amount" step="0.01" required placeholder="0.00" style="border-radius: 0 6px 6px 0; padding: 10px; font-size: 14px; flex: 1;">
+                <form method="POST" action="/delete_goal/{{ goal.id }}" onsubmit="return confirm('Delete this savings goal?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600" title="Delete Goal">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </form>
             </div>
-            <button type="submit" style="background: {{ goal.color }}; color: white; border: none; padding: 0 15px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 5px; transition: opacity 0.2s;">
-                <i class="fas fa-plus"></i> Add
+
+            <div class="mt-4">
+                <div class="flex items-center justify-between text-xs font-mono-num font-bold mb-1.5">
+                    <span style="color: {{ goal.color }};">{{ currency_symbol }}{{ "{:,.2f}".format(goal.current_amount) }}</span>
+                    <span style="color: var(--text-secondary);">{{ goal.progress_pct }}%</span>
+                </div>
+                <div class="h-2.5 rounded-full overflow-hidden" style="background-color: var(--bg-subtle);">
+                    <div class="h-full rounded-full transition-all duration-500" style="background-color: {{ goal.color }}; width: {{ goal.progress_pct }}%;"></div>
+                </div>
+            </div>
+        </div>
+
+        <form method="POST" action="/fund_goal/{{ goal.id }}" class="flex items-center gap-2 pt-2 border-t" style="border-color: var(--border-color);">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="number" name="amount" step="0.01" min="0.01" required placeholder="Add funds ({{ currency_symbol }})" class="eo-input !py-2 !text-xs font-mono-num flex-1">
+            <button type="submit" class="eo-btn-primary !py-2 !px-3.5 !text-xs shrink-0" style="background-color: {{ goal.color }};">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span>Add</span>
             </button>
         </form>
-        {% if goal.progress_pct >= 100 %}
-            <div style="position: absolute; top: 15px; right: 45px; background: var(--success); color: white; font-size: 10px; font-weight: bold; padding: 4px 8px; border-radius: 12px;">✅ REACHED</div>
-        {% endif %}
     </div>
     {% else %}
-    <div style="grid-column: 1 / -1; text-align: center; padding: 40px; background: rgba(15, 23, 42, 0.4); border-radius: 12px; border: 1px dashed var(--border-color);">
-        <i class="fas fa-seedling" style="font-size: 3rem; color: var(--text-muted); margin-bottom: 15px;"></i>
-        <p style="color: var(--text-secondary); font-size: 16px;">No savings goals set. Start a new pot above!</p>
+    <div class="col-span-full eo-card p-12 text-center">
+        <i data-lucide="target" class="w-10 h-10 mx-auto mb-3 opacity-35"></i>
+        <p class="text-sm font-semibold" style="color: var(--text-primary);">No savings goals yet</p>
+        <p class="text-xs mt-1" style="color: var(--text-muted);">Create your first funding pot above to start tracking progress.</p>
     </div>
     {% endfor %}
 </div>
-
-<!-- Quick CSS fix for inline form elements -->
-<style>
-    input[type="color"]::-webkit-color-swatch-wrapper {
-        padding: 0;
-    }
-    input[type="color"]::-webkit-color-swatch {
-        border: none;
-        border-radius: 4px;
-    }
-    form button[type="submit"].btn::before {
-        opacity: 0;
-    }
-    .card button[type="submit"]:hover {
-        opacity: 0.85;
-    }
-</style>
-
 {% endblock %}

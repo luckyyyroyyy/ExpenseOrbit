@@ -1,260 +1,352 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
+
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ExpenseOrbit | Take Control of Your Finances</title>
-    <!-- Font Awesome Icons -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <!-- Custom Styles -->
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?version=3.2">
-    <!-- Google Fonts -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#4f46e5">
+    <title>ExpenseOrbit — Modern Personal Finance & AI Cashflow</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}?v=4">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    <!-- Favicon -->
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
-    <style>
-        /* Landing page specific overrides */
-        body {
-            display: flex;
-            flex-direction: column;
-            min-height: 100vh;
-        }
-        
-        .landing-navbar {
-            padding: 20px 5%;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            background: transparent;
-            border-bottom: none;
-            box-shadow: none;
-            position: absolute;
-            width: 100%;
-            top: 0;
-            z-index: 100;
-        }
-
-        .landing-brand {
-            font-size: 24px;
-            font-weight: 800;
-            letter-spacing: -0.5px;
-            background: linear-gradient(to right, var(--primary), var(--secondary));
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            text-decoration: none;
-        }
-
-        .landing-nav-links {
-            display: flex;
-            gap: 16px;
-            align-items: center;
-        }
-
-        .landing-hero {
-            flex: 1;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            text-align: center;
-            padding: 160px 20px 80px;
-            position: relative;
-        }
-
-        .hero-title {
-            font-size: clamp(40px, 6vw, 72px);
-            font-weight: 800;
-            line-height: 1.1;
-            margin-bottom: 24px;
-            background: linear-gradient(to right, #ffffff, #a18cd1);
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
-            max-width: 900px;
-            animation: fadeInUp 0.8s ease-out;
-        }
-
-        .hero-subtitle {
-            font-size: clamp(16px, 2vw, 20px);
-            color: var(--text-secondary);
-            max-width: 600px;
-            margin-bottom: 40px;
-            line-height: 1.6;
-            animation: fadeInUp 1s ease-out;
-        }
-
-        .hero-actions {
-            display: flex;
-            gap: 20px;
-            animation: fadeInUp 1.2s ease-out;
-        }
-
-        .btn-glow {
-            box-shadow: 0 0 20px rgba(79, 172, 254, 0.5);
-            animation: pulseGlow 2s infinite;
-        }
-
-        .features-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-            gap: 30px;
-            padding: 40px 5% 80px;
-            max-width: 1400px;
-            margin: 0 auto;
-        }
-
-        .feature-card {
-            background: var(--bg-surface);
-            backdrop-filter: blur(20px);
-            border: 1px solid var(--border-color);
-            border-radius: var(--card-radius);
-            padding: 40px 30px;
-            text-align: center;
-            transition: all 0.4s ease;
-            position: relative;
-            overflow: hidden;
-        }
-
-        .feature-card::before {
-            content: '';
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 4px;
-            background: linear-gradient(90deg, var(--primary), var(--secondary));
-            transform: scaleX(0);
-            transition: transform 0.4s ease;
-            transform-origin: left;
-        }
-
-        .feature-card:hover {
-            transform: translateY(-10px);
-            border-color: rgba(79, 172, 254, 0.4);
-            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
-            background: var(--bg-surface-hover);
-        }
-
-        .feature-card:hover::before {
-            transform: scaleX(1);
-        }
-
-        .feature-icon {
-            font-size: 48px;
-            margin-bottom: 24px;
-            background: linear-gradient(135deg, var(--primary), var(--secondary));
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
-            display: inline-block;
-        }
-
-        .feature-title {
-            font-size: 22px;
-            font-weight: 700;
-            margin-bottom: 15px;
-            color: var(--text-primary);
-        }
-
-        .feature-desc {
-            color: var(--text-muted);
-            font-size: 15px;
-            line-height: 1.6;
-        }
-
-        /* Abstract shapes */
-        .shape {
-            position: absolute;
-            filter: blur(100px);
-            z-index: -1;
-            opacity: 0.4;
-            border-radius: 50%;
-        }
-        
-        .shape-1 {
-            top: 10%;
-            left: 10%;
-            width: 350px;
-            height: 350px;
-            background: var(--primary);
-        }
-
-        .shape-2 {
-            bottom: 20%;
-            right: 10%;
-            width: 450px;
-            height: 450px;
-            background: var(--secondary);
-        }
-
-        @media (max-width: 768px) {
-            .hero-actions {
-                flex-direction: column;
-                width: 100%;
-                max-width: 300px;
-            }
-            .hero-actions .btn {
-                width: 100%;
-            }
-            .landing-nav-links .btn {
-                padding: 10px 20px;
-                font-size: 13px;
-            }
-            .landing-brand {
-                font-size: 20px;
-            }
-            .landing-hero {
-                padding: 120px 20px 60px;
+    <link
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet">
+    <script>
+        (function () {
+            const saved = localStorage.getItem('eo_theme');
+            document.documentElement.setAttribute('data-theme', saved === 'dark' ? 'dark' : 'light');
+        })();
+    </script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: ['selector', '[data-theme="dark"]'],
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    }
+                }
             }
         }
-    </style>
+    </script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=4.2">
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+    <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
 </head>
-<body class="dark-theme">
-    <div class="shape shape-1"></div>
-    <div class="shape shape-2"></div>
 
-    <nav class="landing-navbar">
-        <a href="/" class="landing-brand">
-            <img src="{{ url_for('static', filename='logo.png') }}" alt="ExpenseOrbit Logo" style="width: 36px; height: 36px; border-radius: 50%;">
-            ExpenseOrbit
-        </a>
-        <div class="landing-nav-links">
-            <a href="{{ url_for('login') }}" class="btn btn-outline">Log In</a>
-            <a href="{{ url_for('register') }}" class="btn">Get Started</a>
-        </div>
-    </nav>
+<body class="eo-bg-grid antialiased" x-data="landingPage()">
+    <!-- Subtle Light Editorial Backdrop -->
+    <div class="fixed inset-0 -z-10 pointer-events-none overflow-hidden">
+        <div class="absolute -top-32 left-1/4 w-[520px] h-[520px] rounded-full bg-indigo-500/10 blur-3xl"></div>
+        <div class="absolute top-40 right-[18%] w-[420px] h-[420px] rounded-full bg-emerald-500/10 blur-3xl"></div>
+    </div>
 
-    <main class="landing-hero">
-        <h1 class="hero-title">Take Control of Your Financial Universe.</h1>
-        <p class="hero-subtitle">Experience the next generation of expense tracking with AI-powered insights, automated subscription management, and beautiful, premium reports.</p>
-        <div class="hero-actions">
-            <a href="{{ url_for('register') }}" class="btn btn-glow" style="padding: 18px 40px; font-size: 16px;">Start Your Journey <i class="fas fa-arrow-right"></i></a>
-        </div>
-    </main>
+    <!-- Top Navigation -->
+    <header class="sticky top-0 z-40 border-b backdrop-blur-md"
+        style="background-color: var(--bg-glass); border-color: var(--border-color);">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
+            <a href="/" class="flex items-center gap-2.5 no-underline shrink-0">
+                <img src="{{ url_for('static', filename='logo.png') }}?v=4" alt="ExpenseOrbit"
+                    class="w-10 h-10 rounded-xl object-cover ring-1 ring-indigo-500/20">
+                <span class="font-bold text-base sm:text-lg tracking-tight"
+                    style="color: var(--text-primary);">ExpenseOrbit</span>
+            </a>
 
-    <section class="features-grid">
-        <div class="feature-card">
-            <i class="fas fa-robot feature-icon"></i>
-            <h3 class="feature-title">AI-Powered Insights</h3>
-            <p class="feature-desc">Our intelligent algorithms analyze your spending habits to provide actionable recommendations and predictive forecasting for the month ahead.</p>
+            <nav class="hidden md:flex items-center gap-7 text-sm font-medium" style="color: var(--text-secondary);">
+                <a href="#features" class="hover:text-indigo-600 transition-colors no-underline">Features</a>
+                <a href="#preview" class="hover:text-indigo-600 transition-colors no-underline">Live Preview</a>
+                <a href="#security" class="hover:text-indigo-600 transition-colors no-underline">Security</a>
+            </nav>
+
+            <div class="flex items-center gap-2 shrink-0">
+                <button type="button" @click="toggleTheme()" class="p-2 rounded-xl border transition-colors"
+                    style="background-color: var(--bg-surface); border-color: var(--border-color); color: var(--text-secondary);"
+                    aria-label="Toggle theme">
+                    <i x-show="!darkMode" data-lucide="moon" class="w-4 h-4"></i>
+                    <i x-show="darkMode" x-cloak data-lucide="sun" class="w-4 h-4 text-amber-400"></i>
+                </button>
+                <a href="{{ url_for('login') }}"
+                    class="eo-btn-secondary !py-1.5 !px-3 sm:!py-2 sm:!px-4 !text-xs sm:!text-sm whitespace-nowrap">Sign
+                    in</a>
+                <a href="{{ url_for('register') }}"
+                    class="eo-btn-primary !py-1.5 !px-3 sm:!py-2 sm:!px-4 !text-xs sm:!text-sm whitespace-nowrap">Get
+                    started</a>
+            </div>
         </div>
-        <div class="feature-card">
-            <i class="fas fa-file-pdf feature-icon"></i>
-            <h3 class="feature-title">Premium Reports</h3>
-            <p class="feature-desc">Generate beautiful, downloadable PDF reports that give you a crystal clear overview of your financial health, perfect for personal records.</p>
+    </header>
+
+    <!-- Hero Section -->
+    <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-16 sm:pt-20 sm:pb-24">
+        <div class="text-center max-w-3xl mx-auto">
+            <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold border mb-6"
+                style="background-color: var(--brand-primary-soft); border-color: rgba(79,70,229,0.2); color: var(--brand-primary);">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                <span>AI Receipt OCR · ⌘K Quick Log · Offline-First PWA</span>
+            </div>
+
+            <h1 class="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.08] mb-6"
+                style="color: var(--text-primary);">
+                Financial clarity built for
+                <span class="text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 to-emerald-600">modern
+                    cashflow.</span>
+            </h1>
+
+            <p class="text-base sm:text-lg leading-relaxed mb-8 max-w-2xl mx-auto" style="color: var(--text-muted);">
+                Track expenses and income in seconds, scan paper receipts with OCR, forecast month-end spend, and stay
+                on top of subscriptions—even when you are offline.
+            </p>
+
+            <div class="flex flex-col sm:flex-row items-center justify-center gap-3.5">
+                <a href="{{ url_for('register') }}" class="eo-btn-primary !px-7 !py-3.5 !text-base w-full sm:w-auto">
+                    <span>Create Free Workspace</span>
+                    <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                </a>
+                <a href="{{ url_for('login') }}" class="eo-btn-secondary !px-7 !py-3.5 !text-base w-full sm:w-auto">
+                    <i data-lucide="log-in" class="w-4 h-4"></i>
+                    <span>Sign In to Dashboard</span>
+                </a>
+            </div>
         </div>
-        <div class="feature-card">
-            <i class="fas fa-calendar-check feature-icon"></i>
-            <h3 class="feature-title">Smart Subscriptions</h3>
-            <p class="feature-desc">Never get caught off-guard by a recurring bill again. ExpenseOrbit tracks and automatically logs your monthly subscriptions.</p>
+
+        <!-- Interactive Product Preview Window -->
+        <div id="preview" class="mt-14 sm:mt-16 eo-card p-3 sm:p-5 max-w-5xl mx-auto"
+            style="box-shadow: var(--shadow-lg);">
+            <div class="rounded-xl border overflow-hidden"
+                style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                <!-- Window Bar with Interactive Currency Switcher -->
+                <div class="px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2"
+                    style="background-color: var(--bg-surface); border-color: var(--border-color);">
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-2.5 h-2.5 rounded-full bg-rose-400"></span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+                    </div>
+                    <div class="px-3 py-1 rounded-md text-[11px] font-mono-num"
+                        style="background-color: var(--bg-subtle); color: var(--text-muted);">
+                        expenseorbit.app/dashboard
+                    </div>
+                    <div class="flex items-center gap-1 p-0.5 rounded-lg border"
+                        style="background-color: var(--bg-subtle); border-color: var(--border-color);">
+                        <template x-for="c in ['INR', 'USD', 'EUR']" :key="c">
+                            <button type="button" @click="cur = c"
+                                :class="cur === c ? 'bg-white dark:bg-slate-800 text-indigo-600 shadow-xs' : 'text-slate-500'"
+                                class="px-2 py-0.5 rounded-md text-[11px] font-mono-num font-bold transition-all"
+                                x-text="c"></button>
+                        </template>
+                    </div>
+                </div>
+
+                <!-- Preview Content -->
+                <div class="p-3 sm:p-6 space-y-3 sm:space-y-4">
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+                        <div class="eo-card p-3 sm:p-4">
+                            <p class="text-[11px] sm:text-xs font-medium truncate" style="color: var(--text-muted);">
+                                Monthly Income</p>
+                            <p class="text-base sm:text-2xl font-bold font-mono-num mt-1 truncate"
+                                style="color: var(--text-primary);" x-text="fmt(85000)"></p>
+                            <span
+                                class="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold text-emerald-600 mt-1">
+                                <i data-lucide="trending-up" class="w-3 h-3"></i> +8.4%
+                            </span>
+                        </div>
+                        <div class="eo-card p-3 sm:p-4">
+                            <p class="text-[11px] sm:text-xs font-medium truncate" style="color: var(--text-muted);">
+                                Monthly Spend</p>
+                            <p class="text-base sm:text-2xl font-bold font-mono-num mt-1 truncate"
+                                style="color: var(--text-primary);" x-text="fmt(32450)"></p>
+                            <span
+                                class="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold text-emerald-600 mt-1">
+                                <i data-lucide="trending-down" class="w-3 h-3"></i> -11.2%
+                            </span>
+                        </div>
+                        <div class="eo-card p-3 sm:p-4">
+                            <p class="text-[11px] sm:text-xs font-medium truncate" style="color: var(--text-muted);">Net
+                                Savings</p>
+                            <p class="text-base sm:text-2xl font-bold font-mono-num mt-1 text-emerald-600 truncate"
+                                x-text="fmt(52550)"></p>
+                            <span class="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-medium mt-1"
+                                style="color: var(--text-muted);">61.8% rate</span>
+                        </div>
+                        <div class="eo-card p-3 sm:p-4">
+                            <p class="text-[11px] sm:text-xs font-medium truncate" style="color: var(--text-muted);">
+                                Health Score</p>
+                            <p class="text-base sm:text-2xl font-bold font-mono-num mt-1 text-indigo-600">92/100</p>
+                            <span
+                                class="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold text-indigo-600 mt-1">Excellent</span>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div class="md:col-span-2 eo-card p-4 flex flex-col justify-between">
+                            <div class="flex items-center justify-between mb-3">
+                                <span class="text-xs font-bold uppercase tracking-wider"
+                                    style="color: var(--text-muted);">Predictive Cashflow Curve</span>
+                                <span
+                                    class="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-300">AI
+                                    Projection</span>
+                            </div>
+                            <svg viewBox="0 0 400 110" class="w-full h-24">
+                                <defs>
+                                    <linearGradient id="previewGrad" x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="0%" stop-color="#4f46e5" stop-opacity="0.22" />
+                                        <stop offset="100%" stop-color="#4f46e5" stop-opacity="0" />
+                                    </linearGradient>
+                                </defs>
+                                <path d="M0,95 C50,82 90,74 140,62 C180,52 210,48 250,40 L250,110 L0,110 Z"
+                                    fill="url(#previewGrad)" />
+                                <path d="M0,95 C50,82 90,74 140,62 C180,52 210,48 250,40" fill="none" stroke="#4f46e5"
+                                    stroke-width="3" stroke-linecap="round" />
+                                <path d="M250,40 C300,32 340,26 400,18" fill="none" stroke="#059669" stroke-width="2.5"
+                                    stroke-dasharray="6 5" stroke-linecap="round" />
+                                <circle cx="250" cy="40" r="4.5" fill="#4f46e5" />
+                            </svg>
+                        </div>
+
+                        <div class="eo-card p-4 space-y-2.5">
+                            <span class="text-xs font-bold uppercase tracking-wider block"
+                                style="color: var(--text-muted);">⌘K Interactive Demo</span>
+                            <input x-model="demoInput" type="text"
+                                class="eo-input !py-1.5 !px-2.5 !text-xs font-mono-num" placeholder="450 Swiggy today">
+                            <div
+                                class="px-3 py-2 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 flex items-center gap-2">
+                                <i data-lucide="check-circle-2" class="w-3.5 h-3.5 shrink-0"></i>
+                                <span x-text="demoPreview()"></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
     </section>
 
+    <!-- Bento Features Section -->
+    <section id="features" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+        <div class="max-w-2xl mb-12">
+            <p class="text-xs font-bold uppercase tracking-widest text-indigo-600 mb-2">Built for precision</p>
+            <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight" style="color: var(--text-primary);">
+                Everything a modern finance stack needs.</h2>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            <div class="eo-card eo-card-hover p-6">
+                <div
+                    class="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 flex items-center justify-center mb-4">
+                    <i data-lucide="scan-line" class="w-5 h-5"></i>
+                </div>
+                <h3 class="text-lg font-bold mb-2" style="color: var(--text-primary);">AI Receipt Scanner (OCR)</h3>
+                <p class="text-sm leading-relaxed" style="color: var(--text-muted);">Upload any receipt image to extract
+                    totals, transaction dates, and merchant categories automatically with Tesseract OCR.</p>
+            </div>
+
+            <div class="eo-card eo-card-hover p-6">
+                <div
+                    class="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center mb-4">
+                    <i data-lucide="command" class="w-5 h-5"></i>
+                </div>
+                <h3 class="text-lg font-bold mb-2" style="color: var(--text-primary);">⌘K Natural-Language Log</h3>
+                <p class="text-sm leading-relaxed" style="color: var(--text-muted);">Hit Ctrl+K anywhere and type <span
+                        class="font-mono-num text-xs">450 Swiggy today</span> or <span
+                        class="font-mono-num text-xs">+25000 Salary</span> to log without opening a form.</p>
+            </div>
+
+            <div class="eo-card eo-card-hover p-6">
+                <div
+                    class="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/50 text-sky-600 flex items-center justify-center mb-4">
+                    <i data-lucide="trending-up" class="w-5 h-5"></i>
+                </div>
+                <h3 class="text-lg font-bold mb-2" style="color: var(--text-primary);">Predictive Cashflow</h3>
+                <p class="text-sm leading-relaxed" style="color: var(--text-muted);">Daily burn-rate analytics project
+                    month-end spending and alert you before category budgets cross safe thresholds.</p>
+            </div>
+
+            <div class="eo-card eo-card-hover p-6">
+                <div
+                    class="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 flex items-center justify-center mb-4">
+                    <i data-lucide="repeat" class="w-5 h-5"></i>
+                </div>
+                <h3 class="text-lg font-bold mb-2" style="color: var(--text-primary);">Automated Subscriptions</h3>
+                <p class="text-sm leading-relaxed" style="color: var(--text-muted);">Track recurring bills like rent,
+                    streaming, and cloud storage with automatic monthly ledger posting on billing day.</p>
+            </div>
+
+            <div class="eo-card eo-card-hover p-6">
+                <div
+                    class="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 flex items-center justify-center mb-4">
+                    <i data-lucide="wifi-off" class="w-5 h-5"></i>
+                </div>
+                <h3 class="text-lg font-bold mb-2" style="color: var(--text-primary);">Offline-First Sync</h3>
+                <p class="text-sm leading-relaxed" style="color: var(--text-muted);">Queue expenses directly into
+                    browser IndexedDB when offline and automatically sync to your account once reconnected.</p>
+            </div>
+
+            <div class="eo-card eo-card-hover p-6">
+                <div
+                    class="w-10 h-10 rounded-xl bg-violet-50 dark:bg-violet-950/50 text-violet-600 flex items-center justify-center mb-4">
+                    <i data-lucide="file-spreadsheet" class="w-5 h-5"></i>
+                </div>
+                <h3 class="text-lg font-bold mb-2" style="color: var(--text-primary);">Executive PDF & CSV</h3>
+                <p class="text-sm leading-relaxed" style="color: var(--text-muted);">Generate multi-currency monthly PDF
+                    statements with embedded distribution charts and clean CSV exports in one click.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Security & Footer -->
+    <section id="security" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-20">
+        <div class="eo-card p-8 sm:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+            <div class="max-w-xl">
+                <span class="text-xs font-bold uppercase tracking-wider text-emerald-600">Production Hardened</span>
+                <h3 class="text-2xl font-extrabold mt-1 mb-2" style="color: var(--text-primary);">Private,
+                    CSRF-protected & multi-currency ready.</h3>
+                <p class="text-sm" style="color: var(--text-muted);">Strict per-user data isolation, hashed credentials,
+                    HTTP-only session cookies, and instant switching between INR, USD, EUR, and GBP.</p>
+            </div>
+            <a href="{{ url_for('register') }}" class="eo-btn-primary !px-6 !py-3 shrink-0">
+                <span>Launch ExpenseOrbit</span>
+                <i data-lucide="arrow-right" class="w-4 h-4"></i>
+            </a>
+        </div>
+    </section>
+
+    <footer class="border-t py-8 text-center text-xs"
+        style="border-color: var(--border-color); color: var(--text-muted);">
+        ExpenseOrbit Personal Finance OS · Built for clarity
+    </footer>
+
+    <script>
+        function landingPage() {
+            const rates = { INR: { sym: '₹', mul: 1 }, USD: { sym: '$', mul: 0.012 }, EUR: { sym: '€', mul: 0.011 } };
+            return {
+                cur: 'INR',
+                demoInput: '450 Swiggy food today',
+                darkMode: document.documentElement.getAttribute('data-theme') === 'dark',
+                toggleTheme() {
+                    this.darkMode = !this.darkMode;
+                    const theme = this.darkMode ? 'dark' : 'light';
+                    document.documentElement.setAttribute('data-theme', theme);
+                    localStorage.setItem('eo_theme', theme);
+                },
+                fmt(inrVal) {
+                    const r = rates[this.cur];
+                    return r.sym + Math.round(inrVal * r.mul).toLocaleString();
+                },
+                demoPreview() {
+                    const txt = (this.demoInput || '').trim();
+                    const m = txt.match(/[\d,]+(?:\.\d{1,2})?/);
+                    const amt = m ? m[0] : '0';
+                    const low = txt.toLowerCase();
+                    const cat = /uber|ola|metro/.test(low) ? 'Transport' : (/netflix|spotify/.test(low) ? 'Entertainment' : (/salary|income/.test(low) ? 'Salary' : 'Food'));
+                    return 'Auto-tagged ' + cat + ' · ' + rates[this.cur].sym + amt;
+                }
+            };
+        }
+        document.addEventListener('DOMContentLoaded', () => {
+            if (window.lucide) lucide.createIcons();
+        });
+    </script>
 </body>
+
 </html>

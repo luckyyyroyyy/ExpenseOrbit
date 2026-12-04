@@ -82,13 +82,21 @@ async function syncOfflineExpenses() {
         console.log(`Attempting to sync ${expenses.length} offline expenses...`);
         
         let syncCount = 0;
+        const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+        const csrfToken = csrfMeta ? csrfMeta.getAttribute('content') : '';
+
         for (const exp of expenses) {
             try {
+                const headers = {
+                    'Content-Type': 'application/json',
+                };
+                if (csrfToken) {
+                    headers['X-CSRFToken'] = csrfToken;
+                }
+
                 const response = await fetch('/api/add', {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
+                    headers: headers,
                     body: JSON.stringify({
                         amount: exp.amount,
                         category: exp.category,
@@ -98,10 +106,13 @@ async function syncOfflineExpenses() {
                 });
                 
                 if (response.ok) {
-                    // Delete from IndexedDB after successful sync
-                    const delTx = db.transaction([STORE_NAME], 'readwrite');
-                    delTx.objectStore(STORE_NAME).delete(exp.id);
-                    syncCount++;
+                    const result = await response.json().catch(() => ({}));
+                    if (result && result.success) {
+                        // Delete from IndexedDB after confirmed backend sync
+                        const delTx = db.transaction([STORE_NAME], 'readwrite');
+                        delTx.objectStore(STORE_NAME).delete(exp.id);
+                        syncCount++;
+                    }
                 }
             } catch (err) {
                 console.error("Sync failed for an item:", err);

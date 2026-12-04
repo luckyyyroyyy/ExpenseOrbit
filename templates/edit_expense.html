@@ -1,61 +1,57 @@
 {% extends 'base.html' %}
+{% block title %}Edit Expense{% endblock %}
+
 {% block content %}
-
-
-
-
-<!-- Page Header -->
-<div class="page-header">
-    <h1><i class="fas fa-edit"></i> Edit Expense</h1>
-    <p class="page-subtitle">Update your expense details</p>
+<div class="mb-6">
+    <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight" style="color: var(--text-primary);">Edit Expense</h1>
+    <p class="text-sm mt-1" style="color: var(--text-muted);">Update transaction amount, category, note, or date.</p>
 </div>
 
-<!-- Form Card -->
-<div class="card" style="max-width: 600px; margin: 0 auto;">
-    <form method="POST">
-        <!-- Amount Group -->
-        <div class="form-group">
-            <label for="amount"><i class="fas fa-money-bill"></i> Amount</label>
-            <div style="display: flex;">
-                <span style="display: flex; align-items: center; padding: 0 14px; background: rgba(15, 23, 42, 0.6); border: 1px solid var(--border-color); border-right: none; border-radius: 8px 0 0 8px; font-weight: 600; color: var(--text-muted);">₹</span>
-                <input type="number" id="amount" name="amount" placeholder="0.00" step="0.01" required value="{{ expense.amount }}"
-                       style="border-radius: 0 8px 8px 0; flex: 1;">
+<div class="max-w-2xl eo-card p-6 sm:p-8">
+    <form method="POST" class="space-y-5">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div>
+            <label for="amount" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Amount</label>
+            <div class="flex">
+                <span class="inline-flex items-center px-3.5 rounded-l-[10px] border border-r-0 font-mono-num font-bold text-sm"
+                      style="background-color: var(--bg-subtle); border-color: var(--border-strong); color: var(--text-secondary);">
+                    {{ currency_symbol }}
+                </span>
+                <input type="number" id="amount" name="amount" step="0.01" min="0.01" required value="{{ expense.amount }}"
+                       class="eo-input !rounded-l-none font-mono-num">
             </div>
         </div>
 
-        <!-- Category Group -->
-        <div class="form-group">
-            <label for="category"><i class="fas fa-tag"></i> Category</label>
-            <select id="category" name="category" required>
-                <option value="" disabled>-- Select a Category --</option>
-                {% for cat in categories %}
-                <option value="{{ cat.name }}" {% if expense.category == cat.name %}selected{% endif %}>&#xf02b; &nbsp; {{ cat.name }}</option>
-                {% endfor %}
-            </select>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+                <label for="category" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Category</label>
+                <select id="category" name="category" required class="eo-select">
+                    <option value="" disabled>Select category</option>
+                    {% for cat in categories %}
+                    <option value="{{ cat.name }}" {% if expense.category == cat.name %}selected{% endif %}>{{ cat.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div>
+                <label for="date" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Date</label>
+                <input type="date" id="date" name="date" required value="{{ expense.expense_date.strftime('%Y-%m-%d') }}" class="eo-input font-mono-num">
+            </div>
         </div>
 
-        <!-- Note Group -->
-        <div class="form-group">
-            <label for="note"><i class="fas fa-note-sticky"></i> Note / Description</label>
-            <input type="text" id="note" name="note" placeholder="Add a note (optional)" value="{{ expense.note }}">
+        <div>
+            <label for="note" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Note / Description</label>
+            <input type="text" id="note" name="note" value="{{ expense.note or '' }}" placeholder="Optional description" class="eo-input">
         </div>
 
-        <!-- Date Group -->
-        <div class="form-group">
-            <label for="date"><i class="fas fa-calendar"></i> Date</label>
-            <input type="date" id="date" name="date" required value="{{ expense.expense_date.strftime('%Y-%m-%d') }}">
-        </div>
-
-        <!-- Buttons -->
-        <div style="display: flex; gap: 12px; margin-top: 30px;">
-            <button type="submit" class="btn" style="flex: 1; justify-content: center;">
-                <i class="fas fa-save"></i> Update Expense
+        <div class="flex items-center gap-3 pt-2">
+            <button type="submit" class="eo-btn-primary flex-1 !py-3">
+                <i data-lucide="save" class="w-4 h-4"></i>
+                <span>Update Expense</span>
             </button>
-            <a href="/" class="btn btn-outline" style="flex: 1; justify-content: center; text-decoration: none;">
-                <i class="fas fa-times"></i> Cancel
-            </a>
+            <a href="{{ url_for('transactions') }}" class="eo-btn-secondary !py-3">Cancel</a>
         </div>
     </form>
 </div>
-
 {% endblock %}
