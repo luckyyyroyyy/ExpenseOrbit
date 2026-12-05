@@ -69,22 +69,38 @@
 
         <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap gap-1.5">
-                <button type="button" @click="sampleSms = 'Rs.450 debited from A/C XXXX via UPI to Swiggy'"
+                <button type="button" @click="sampleSms = 'Rs. 1,250.00 debited from a/c **1234 on 05-12-26 to VPA zomato@okhdfcbank (UPI Ref No 412345678901).'"
                         class="px-2.5 py-1 rounded-full text-[11px] font-semibold border"
                         style="background-color: var(--bg-subtle); border-color: var(--border-color); color: var(--text-secondary);">
-                    Sample Debit
+                    HDFC UPI Debit
+                </button>
+                <button type="button" @click="sampleSms = 'Dear UPI user A/C X1234 debited by 450.0 on date 05Dec26 trf to Swiggy Refno 412345678901.'"
+                        class="px-2.5 py-1 rounded-full text-[11px] font-semibold border"
+                        style="background-color: var(--bg-subtle); border-color: var(--border-color); color: var(--text-secondary);">
+                    SBI UPI Debit
+                </button>
+                <button type="button" @click="sampleSms = 'ICICI Bank Acct XX123 debited for Rs 890.00 on 05-Dec-26; UBER INDIA credited. UPI:412345678901.'"
+                        class="px-2.5 py-1 rounded-full text-[11px] font-semibold border"
+                        style="background-color: var(--bg-subtle); border-color: var(--border-color); color: var(--text-secondary);">
+                    ICICI Debit
                 </button>
                 <button type="button" @click="sampleSms = 'INR 45,000 credited to A/C XX1234 from Acme Corp via NEFT'"
                         class="px-2.5 py-1 rounded-full text-[11px] font-semibold border"
                         style="background-color: var(--bg-subtle); border-color: var(--border-color); color: var(--text-secondary);">
-                    Sample Credit
+                    Salary Credit
                 </button>
             </div>
 
-            <button type="button" @click="simulateSms()" :disabled="simBusy" class="eo-btn-primary !py-2 !px-4 !text-xs">
-                <i data-lucide="zap" class="w-3.5 h-3.5"></i>
-                <span x-text="simBusy ? 'Processing...' : 'Detect & Log SMS'"></span>
-            </button>
+            <div class="flex items-center gap-2">
+                <button type="button" @click="pasteFromClipboard()" class="eo-btn-secondary !py-2 !px-3 !text-xs">
+                    <i data-lucide="clipboard" class="w-3.5 h-3.5"></i>
+                    <span>Paste</span>
+                </button>
+                <button type="button" @click="simulateSms()" :disabled="simBusy" class="eo-btn-primary !py-2 !px-4 !text-xs">
+                    <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+                    <span x-text="simBusy ? 'Processing...' : 'Detect & Log SMS'"></span>
+                </button>
+            </div>
         </div>
 
         <div x-show="simFeedback" x-cloak class="mt-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold border"
@@ -92,8 +108,65 @@
              x-text="simFeedback"></div>
     </div>
 
+    <!-- Real-Time Phone Webhook Setup (Android & iOS Background Auto-Sync) -->
+    <details class="eo-card p-5 sm:p-6 mb-6" open>
+        <summary class="cursor-pointer list-none flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <span class="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="webhook" class="w-4 h-4"></i>
+                </span>
+                <div class="min-w-0">
+                    <h2 class="text-sm sm:text-base font-bold" style="color: var(--text-primary);">Auto-Sync Real Phone SMS (Android &amp; iOS)</h2>
+                    <p class="text-xs truncate" style="color: var(--text-muted);">Connect MacroDroid / SMS Forwarder (Android) or Shortcuts (iPhone) to log bank SMS automatically.</p>
+                </div>
+            </div>
+            <i data-lucide="chevron-down" class="w-4 h-4 shrink-0" style="color: var(--text-muted);"></i>
+        </summary>
+
+        <div class="mt-4 pt-4 border-t space-y-4" style="border-color: var(--border-color);">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div class="p-3 rounded-xl border" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                        <span class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--text-muted);">Webhook Endpoint (POST)</span>
+                        <button type="button" @click="copyField('{{ webhook_url }}', 'Webhook URL copied!')" class="text-[11px] font-semibold text-indigo-600">Copy</button>
+                    </div>
+                    <p class="text-xs font-mono-num break-all select-all" style="color: var(--text-primary);">{{ webhook_url }}</p>
+                </div>
+
+                <div class="p-3 rounded-xl border" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                        <span class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--text-muted);">Header: X-SMS-Token</span>
+                        <div class="flex items-center gap-3">
+                            <button type="button" @click="copyField('{{ webhook_token }}', 'Token copied!')" class="text-[11px] font-semibold text-indigo-600">Copy</button>
+                            <form method="POST" action="{{ url_for('api_sms_regenerate_token') }}" class="inline">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="text-[11px] font-semibold text-rose-600">Rotate</button>
+                            </form>
+                        </div>
+                    </div>
+                    <p class="text-xs font-mono-num break-all select-all" style="color: var(--text-primary);">{{ webhook_token }}</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div class="p-3.5 rounded-xl border space-y-1" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <p class="font-bold" style="color: var(--text-primary);">Android (MacroDroid / SMS Forwarder)</p>
+                    <p style="color: var(--text-muted);">1. Turn ON the detector switch above inside the installed app.</p>
+                    <p style="color: var(--text-muted);">2. Trigger: <strong>SMS Received</strong> (text matches <code class="font-mono-num">debited|credited|UPI</code>).</p>
+                    <p style="color: var(--text-muted);">3. Action: HTTP <strong>POST</strong> JSON <code class="font-mono-num">{"sms_text": "{sms_body}"}</code> with header <code class="font-mono-num">X-SMS-Token</code>.</p>
+                </div>
+                <div class="p-3.5 rounded-xl border space-y-1" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <p class="font-bold" style="color: var(--text-primary);">iPhone (Apple Shortcuts Automation)</p>
+                    <p style="color: var(--text-muted);">1. Turn ON the detector switch above inside your Home Screen app.</p>
+                    <p style="color: var(--text-muted);">2. Shortcuts → Automation → <strong>Message</strong> (contains <code class="font-mono-num">debited</code> / <code class="font-mono-num">credited</code>) → Run Immediately.</p>
+                    <p style="color: var(--text-muted);">3. Action: <strong>Get Contents of URL</strong> (Method <code class="font-mono-num">POST</code>, Header <code class="font-mono-num">X-SMS-Token</code>, JSON key <code class="font-mono-num">sms_text</code> = Shortcut Input).</p>
+                </div>
+            </div>
+        </div>
+    </details>
+
     <!-- Filter Tabs -->
-    <div class="flex items-center gap-2 mb-4">
+    <div hx-boost="true" class="flex items-center gap-2 mb-4">
         <a href="{{ url_for('sms_detector', filter='all') }}"
            class="px-3.5 py-1.5 rounded-full text-xs font-semibold no-underline border transition-colors
            {% if tx_filter == 'all' %}bg-indigo-600 text-white border-indigo-600{% else %}border-slate-200 dark:border-slate-700{% endif %}"
@@ -213,6 +286,32 @@
             sampleSms: 'Rs.450 debited from A/C XXXX via UPI to Swiggy',
             simFeedback: '',
             simError: false,
+            async copyField(val, msg) {
+                try {
+                    await navigator.clipboard.writeText(val);
+                    this.simError = false;
+                    this.simFeedback = msg;
+                } catch (e) {
+                    this.simError = true;
+                    this.simFeedback = 'Copy failed — please select and copy manually.';
+                }
+            },
+            async pasteFromClipboard() {
+                try {
+                    const clip = await navigator.clipboard.readText();
+                    if (clip && clip.trim()) {
+                        this.sampleSms = clip.trim();
+                        this.simError = false;
+                        this.simFeedback = 'SMS pasted! Tap "Detect & Log SMS" to log it.';
+                    } else {
+                        this.simError = true;
+                        this.simFeedback = 'Clipboard is empty.';
+                    }
+                } catch (e) {
+                    this.simError = true;
+                    this.simFeedback = 'Clipboard permission denied — paste directly in the box above.';
+                }
+            },
             async toggleDetector() {
                 const nextState = !this.enabled;
                 const isInstalledMobile = window.eoIsInstalledMobileApp ? window.eoIsInstalledMobileApp() : false;

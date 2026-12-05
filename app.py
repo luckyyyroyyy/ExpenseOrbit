@@ -969,56 +969,98 @@ def index():
 
 # ================= SMART SMS PARSER =================
 def parse_sms(sms_text):
-    text = (sms_text or "").strip()
+    text = re.sub(r'\s+', ' ', (sms_text or "")).strip()
+    if not text:
+        return {
+            "tx_type": "debit", "amount": 0.0, "merchant": "Unknown",
+            "counterparty": "Unknown", "account_ref": "Bank/UPI",
+            "category": "Others", "payment_mode": "Unknown"
+        }
+
+    text_lower = text.lower()
+
+    # Ignore OTPs and failed/declined transaction alerts that lack an actual debit/credit confirmation
+    is_non_settlement = bool(
+        re.search(r'\b(otp|one\s*time\s*password|verification\s*code|do\s+not\s+share|declined|failed|unsuccessful)\b', text_lower)
+        and not re.search(r'\b(debited|credited|deducted|withdrawn|deposited)\b', text_lower)
+    )
+    if is_non_settlement:
+        return {
+            "tx_type": "debit", "amount": 0.0, "merchant": "Unknown",
+            "counterparty": "Unknown", "account_ref": "Bank/UPI",
+            "category": "Others", "payment_mode": "Unknown"
+        }
+
+    # Strip balance / credit-limit clauses before extracting transaction amount
+    amt_search_text = re.sub(
+        r'(?:avl\.?\s*bal(?:ance)?|available\s+bal(?:ance)?|clear\s+bal(?:ance)?|tot(?:al)?\s*bal(?:ance)?|bal(?:ance)?|limit)\s*(?:is|of|:|=)?\s*(?:Rs\.?|INR|₹|\$|€|£)?\s*[\d,]+(?:\.\d+)?',
+        ' ',
+        text,
+        flags=re.IGNORECASE,
+    )
+
     amount = 0.0
-    amount_match = re.search(r'(?:Rs\.?|INR|₹|\$|€|£)\s*([\d,]+\.?\d*)', text, re.IGNORECASE)
+    amount_match = re.search(r'(?:Rs\.?|INR|₹|\$|€|£)\s*([\d,]+(?:\.\d+)?)', amt_search_text, re.IGNORECASE)
+    if not amount_match:
+        amount_match = re.search(
+            r'\b(?:debited|credited|spent|paid|sent|received|withdrawn|deposited|transferred)\s+(?:by|for|of|with)?\s*([\d,]+(?:\.\d+)?)',
+            amt_search_text,
+            re.IGNORECASE,
+        )
     if amount_match:
         try:
             amount = float(amount_match.group(1).replace(',', ''))
         except ValueError:
             amount = 0.0
 
+    debit_match = re.search(r'\b(debited|spent|paid|withdrawn|charged|sent|deducted|dr)\b', text_lower)
+    credit_match = re.search(r'\b(credited|received|deposited|refund|refunded|cashback|reversed|cr)\b', text_lower)
+    # Handle formats like "Acct XX123 debited for Rs 890; UBER INDIA credited." -> debit
     is_credit = bool(
-        re.search(r'\b(credited|received|deposited|refund|cashback|cr)\b', text, re.IGNORECASE)
-        and not re.search(r'\b(debited|spent|paid|withdrawn|charged|sent)\b', text, re.IGNORECASE)
+        credit_match
+        and (not debit_match or (';' in text and credit_match.start() < debit_match.start()))
     )
     tx_type = "credit" if is_credit else "debit"
 
-    account_match = re.search(r'((?:A/C|Ac|Account|Card)\s*(?:no\.?\s*)?[X*\dx]{2,12})', text, re.IGNORECASE)
+    account_match = re.search(r'((?:A/C|Acct|Ac|Account|Card)\s*(?:no\.?\s*)?[X*\dx]{2,14})', text, re.IGNORECASE)
     account_ref = account_match.group(1).strip() if account_match else "Bank/UPI"
 
     merchant = "Unknown"
     if tx_type == "credit":
-        credit_match = re.search(
-            r'(?:from|by)\s+([A-Za-z0-9\s&._-]+?)(?:\s+(?:on|via|to|into|ref|upi|avl|bal)\b|\.|$)',
+        credit_party = re.search(
+            r'(?:from|by)\s+([A-Za-z0-9][A-Za-z0-9\s&._/@-]{1,60}?)(?=\s+(?:on|via|to|into|ref(?:no)?|upi|avl|bal)\b|[;(]|\.(?=\s|$)|$)',
             text,
             re.IGNORECASE,
         )
-        if credit_match:
-            merchant = credit_match.group(1).strip()
-        elif re.search(r'\bsalary\b', text, re.IGNORECASE):
+        if credit_party:
+            merchant = credit_party.group(1).strip(' .,-:;')
+        elif re.search(r'\bsalary\b', text_lower):
             merchant = "Salary"
-        elif re.search(r'\brefund\b', text, re.IGNORECASE):
+        elif re.search(r'\brefund\b', text_lower):
             merchant = "Merchant Refund"
     else:
-        merchant_match = re.search(
-            r'(?:to|at|towards)\s+([A-Za-z0-9\s]+?)(?:\bon\b|\bvia\b|\bfrom\b|\.|$)',
-            text,
-            re.IGNORECASE,
-        )
-        if merchant_match:
-            merchant = merchant_match.group(1).strip()
+        icici_party = re.search(r';\s*([A-Za-z0-9][A-Za-z0-9\s&._/@-]{1,60}?)\s+credited\b', text, re.IGNORECASE)
+        if icici_party:
+            merchant = icici_party.group(1).strip(' .,-:;')
+        else:
+            merchant_match = re.search(
+                r'(?:trf\s+to|paid\s+to|sent\s+to|to|at|towards)\s+(?:VPA\s+|UPI\s+ID\s+)?([A-Za-z0-9][A-Za-z0-9\s&._/@-]{1,60}?)(?=\s+(?:on|via|from|ref(?:no)?|upi|avl|bal|not|if|call)\b|[;(]|\.(?=\s|$)|$)',
+                text,
+                re.IGNORECASE,
+            )
+            if merchant_match:
+                merchant = merchant_match.group(1).strip(' .,-:;')
+                merchant = re.sub(r'^(?:VPA|UPI(?:\s+ID)?)\s+', '', merchant, flags=re.IGNORECASE).strip()
 
     payment_mode = "Unknown"
-    if re.search(r'upi', text, re.IGNORECASE):
+    if re.search(r'\b(upi|gpay|phonepe|paytm|bhim|vpa)\b', text_lower):
         payment_mode = "UPI"
-    elif re.search(r'card', text, re.IGNORECASE):
+    elif re.search(r'\b(card|pos|atm)\b', text_lower):
         payment_mode = "Card"
-    elif re.search(r'netbanking|neft|imps|rtgs', text, re.IGNORECASE):
+    elif re.search(r'\b(netbanking|neft|imps|rtgs|ach)\b', text_lower):
         payment_mode = "NetBanking"
 
     merchant_lower = merchant.lower()
-    text_lower = text.lower()
     if tx_type == "credit":
         if "salary" in text_lower or "payroll" in text_lower:
             category = "Salary"
@@ -1030,16 +1072,18 @@ def parse_sms(sms_text):
             category = "Other Income"
     else:
         category = "Others"
-        if any(m in merchant_lower for m in ['swiggy', 'zomato', 'mcdonalds', 'kfc', 'starbucks']):
+        if any(m in merchant_lower for m in ['swiggy', 'zomato', 'mcdonalds', 'kfc', 'starbucks', 'dominos', 'pizza', 'cafe', 'restaurant', 'biryani']):
             category = "Food"
-        elif any(m in merchant_lower for m in ['uber', 'ola', 'rapido', 'irctc', 'makemytrip', 'redbus']):
+        elif any(m in merchant_lower for m in ['uber', 'ola', 'rapido', 'irctc', 'makemytrip', 'redbus', 'metro', 'petrol', 'fuel', 'shell', 'hpcl', 'bpcl']):
             category = "Travel"
-        elif any(m in merchant_lower for m in ['amazon', 'flipkart', 'myntra', 'ajio', 'blinkit', 'zepto', 'instamart']):
+        elif any(m in merchant_lower for m in ['amazon', 'flipkart', 'myntra', 'ajio', 'blinkit', 'zepto', 'instamart', 'nykaa']):
             category = "Shopping"
-        elif any(m in merchant_lower for m in ['netflix', 'spotify', 'hotstar', 'prime', 'bookmyshow', 'pvr']):
+        elif any(m in merchant_lower for m in ['netflix', 'spotify', 'hotstar', 'prime', 'bookmyshow', 'pvr', 'inox']):
             category = "Entertainment"
-        elif any(m in merchant_lower for m in ['jio', 'airtel', 'vodafone', 'bescom']):
+        elif any(m in merchant_lower for m in ['jio', 'airtel', 'vodafone', 'bescom', 'electricity', 'broadband', 'recharge']):
             category = "Bills"
+        elif any(m in merchant_lower for m in ['apollo', 'pharmacy', 'pharmeasy', '1mg', 'hospital', 'clinic']):
+            category = "Healthcare"
 
     return {
         "tx_type": tx_type,
@@ -2309,7 +2353,13 @@ def api_sms_simulate():
 @csrf.exempt
 def api_sms_ingest():
     data = request.get_json(silent=True) or {}
-    token = (request.headers.get('X-SMS-Token') or data.get('token') or request.form.get('token') or '').strip()
+    token = (
+        request.headers.get('X-SMS-Token')
+        or data.get('token')
+        or request.form.get('token')
+        or request.args.get('token')
+        or ''
+    ).strip()
     if not token:
         return jsonify({"success": False, "message": "Missing X-SMS-Token."}), 401
 
@@ -2330,6 +2380,10 @@ def api_sms_ingest():
         or data.get('text')
         or data.get('body')
         or request.form.get('sms_text')
+        or request.form.get('message')
+        or request.form.get('text')
+        or request.form.get('body')
+        or (request.get_data(as_text=True) if not data and not request.form else '')
         or ''
     ).strip()
 

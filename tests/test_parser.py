@@ -45,6 +45,47 @@ def run_tests():
     assert res4["account_ref"] == "A/C XX1234"
     assert res4["payment_mode"] == "NetBanking"
 
+    # Test 5: HDFC UPI with VPA & Balance
+    test5 = "Rs. 1,250.00 debited from a/c **1234 on 05-12-26 to VPA zomato@okhdfcbank (UPI Ref No 412345678901). Avl Bal Rs. 99,999.00"
+    res5 = parse_sms(test5)
+    assert res5["tx_type"] == "debit"
+    assert res5["amount"] == 1250.0
+    assert res5["counterparty"] == "zomato@okhdfcbank"
+    assert res5["category"] == "Food"
+    assert res5["payment_mode"] == "UPI"
+
+    # Test 6: SBI UPI without Rs/INR prefix
+    test6 = "Dear UPI user A/C X1234 debited by 450.0 on date 05Dec26 trf to ZOMATO Refno 412345678901."
+    res6 = parse_sms(test6)
+    assert res6["tx_type"] == "debit"
+    assert res6["amount"] == 450.0
+    assert res6["counterparty"] == "ZOMATO"
+    assert res6["category"] == "Food"
+    assert res6["payment_mode"] == "UPI"
+
+    # Test 7: ICICI format with "; MERCHANT credited."
+    test7 = "ICICI Bank Acct XX123 debited for Rs 890.00 on 05-Dec-26; UBER INDIA credited. UPI:412345678901."
+    res7 = parse_sms(test7)
+    assert res7["tx_type"] == "debit"
+    assert res7["amount"] == 890.0
+    assert res7["counterparty"] == "UBER INDIA"
+    assert res7["account_ref"] == "Acct XX123"
+    assert res7["category"] == "Travel"
+    assert res7["payment_mode"] == "UPI"
+
+    # Test 8: Salary ACH credit with Avl Bal
+    test8 = "Your A/C XX9012 is credited with INR 65,000.00 on 05-Dec-26 by ACH-SALARY-ACME. Avl Bal INR 1,20,000.00"
+    res8 = parse_sms(test8)
+    assert res8["tx_type"] == "credit"
+    assert res8["amount"] == 65000.0
+    assert res8["counterparty"] == "ACH-SALARY-ACME"
+    assert res8["category"] == "Salary"
+
+    # Test 9: OTP alerts must NOT log fake transactions
+    test9 = "482910 is your OTP for transaction of Rs. 450.00 at Swiggy. Do not share OTP with anyone."
+    res9 = parse_sms(test9)
+    assert res9["amount"] == 0.0
+
     print("ALL TESTS PASSED!")
 
 if __name__ == "__main__":

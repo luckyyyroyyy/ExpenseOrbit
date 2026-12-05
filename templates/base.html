@@ -73,6 +73,8 @@
             const isMobileOS = /Android|iPhone|iPad|iPod/i.test(ua)
                 || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
             const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+                || window.matchMedia('(display-mode: minimal-ui)').matches
+                || window.matchMedia('(display-mode: fullscreen)').matches
                 || window.navigator.standalone === true
                 || document.referrer.startsWith('android-app://');
             const isNativeWrapper = Boolean(
