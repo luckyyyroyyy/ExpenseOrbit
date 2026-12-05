@@ -120,12 +120,12 @@ async function syncOfflineExpenses() {
         }
         
         if (syncCount > 0) {
-            // Optional: Show a UI notification that sync completed
+            if (window.eoNotify) {
+                window.eoNotify(`Synced ${syncCount} offline transaction${syncCount > 1 ? 's' : ''}!`, 'success', 'Back Online');
+            }
             const banner = document.getElementById('offline-banner');
             if (banner) {
-                banner.style.background = 'rgba(16, 185, 129, 0.9)';
-                banner.innerHTML = `<i class="fas fa-check-circle"></i> Synced ${syncCount} offline transactions!`;
-                setTimeout(() => banner.style.display = 'none', 3000);
+                banner.style.display = 'none';
             }
         }
     };
@@ -145,8 +145,11 @@ window.addEventListener('offline', () => {
     console.log("Went offline.");
     const banner = document.getElementById('offline-banner');
     if (banner) {
-        banner.style.background = 'rgba(239, 68, 68, 0.9)';
-        banner.innerHTML = `<i class="fas fa-wifi"></i> You are currently offline. Expenses will be saved locally.`;
+        banner.style.background = '#e11d48';
+        banner.textContent = 'Offline Mode — New expenses will save locally and sync automatically.';
         banner.style.display = 'block';
+    }
+    if (window.eoNotify) {
+        window.eoNotify('You are offline. Expenses will be saved safely on this device.', 'warning', 'Offline Mode');
     }
 });

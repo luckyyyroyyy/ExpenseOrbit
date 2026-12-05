@@ -35,8 +35,8 @@
     </script>
 
     <!-- Precompiled Tailwind CSS & Design System Tokens -->
-    <link rel="stylesheet" href="{{ url_for('static', filename='tailwind.min.css') }}?v=2">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=4.5">
+    <link rel="stylesheet" href="{{ url_for('static', filename='tailwind.min.css') }}?v=4">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=4.6">
 
     <!-- HTMX, Alpine.js, Lucide Icons, Offline Sync (deferred, loaded once across boosted navigations) -->
     <script defer src="https://unpkg.com/htmx.org@2.0.4"></script>
@@ -97,6 +97,7 @@
                 quickMessage: '',
                 quickError: false,
                 darkMode: document.documentElement.getAttribute('data-theme') === 'dark',
+                soundEnabled: localStorage.getItem('eo_sound') !== 'off',
                 navItems: [
                     { label: 'Dashboard Overview', url: '{{ url_for("index") }}' },
                     { label: 'All Transactions', url: '{{ url_for("transactions") }}' },
@@ -129,6 +130,16 @@
                     document.documentElement.setAttribute('data-theme', theme);
                     localStorage.setItem('eo_theme', theme);
                     window.dispatchEvent(new CustomEvent('eo-theme-changed', { detail: { theme } }));
+                },
+                toggleSound() {
+                    this.soundEnabled = !this.soundEnabled;
+                    localStorage.setItem('eo_sound', this.soundEnabled ? 'on' : 'off');
+                    window.dispatchEvent(new CustomEvent('eo-sound-changed', { detail: { enabled: this.soundEnabled } }));
+                    if (this.soundEnabled) {
+                        window.eoNotify('Notification chimes enabled.', 'success', 'Sound On');
+                    } else {
+                        window.eoNotify('Notification sounds muted.', 'info', 'Muted', { silent: true });
+                    }
                 },
                 openPalette() {
                     this.paletteOpen = true;
@@ -169,10 +180,12 @@
                         if (res.ok && data.success) {
                             this.quickMessage = data.message;
                             this.paletteQuery = '';
+                            if (window.eoNotify) window.eoNotify(data.message, 'success', 'Quick Logged');
                             setTimeout(() => window.location.reload(), 650);
                         } else {
                             this.quickError = true;
                             this.quickMessage = data.message || 'Could not parse command.';
+                            if (window.eoPlaySound) window.eoPlaySound('warning');
                         }
                     } catch (e) {
                         this.quickError = true;
@@ -184,8 +197,160 @@
             };
         }
 
+        window._eoAudioCtx = null;
+        window._eoGetAudioCtx = function () {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return null;
+            if (!window._eoAudioCtx) window._eoAudioCtx = new Ctx();
+            return window._eoAudioCtx;
+        };
+        ['pointerdown', 'keydown'].forEach((ev) => {
+            window.addEventListener(ev, () => {
+                try {
+                    const ctx = window._eoGetAudioCtx();
+                    if (ctx && ctx.state === 'suspended') ctx.resume();
+                } catch (_) {}
+            }, { once: true, passive: true });
+        });
+
+        window.eoPlaySound = function (category) {
+            if (localStorage.getItem('eo_sound') === 'off') return;
+            try {
+                const ctx = window._eoGetAudioCtx();
+                if (!ctx) return;
+                const playChime = () => {
+                    const now = ctx.currentTime;
+                    const cat = (category || 'info').toLowerCase();
+                    const notes = (cat === 'danger' || cat === 'error')
+                        ? [{ f: 440, t: 0, d: 0.14 }, { f: 329.63, t: 0.11, d: 0.2 }]
+                        : (cat === 'warning')
+                        ? [{ f: 523.25, t: 0, d: 0.12 }, { f: 659.25, t: 0.1, d: 0.16 }]
+                        : [{ f: 587.33, t: 0, d: 0.14 }, { f: 880, t: 0.09, d: 0.24 }];
+
+                    notes.forEach((n) => {
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(n.f, now + n.t);
+                        gain.gain.setValueAtTime(0.0001, now + n.t);
+                        gain.gain.exponentialRampToValueAtTime(0.065, now + n.t + 0.015);
+                        gain.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.d);
+                        osc.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc.start(now + n.t);
+                        osc.stop(now + n.t + n.d + 0.02);
+                    });
+                };
+                if (ctx.state === 'suspended') {
+                    ctx.resume().then(playChime).catch(() => {});
+                } else {
+                    playChime();
+                }
+            } catch (_) {}
+        };
+
+        window.eoNotify = function (message, category, title, opts) {
+            const stack = document.getElementById('eo-toast-stack');
+            if (!stack || !message) return;
+
+            const cat = (category || 'info').toLowerCase();
+            const meta = {
+                success: {
+                    label: title || 'Success',
+                    pill: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+                    bar: 'bg-emerald-500',
+                    svg: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>'
+                },
+                danger: {
+                    label: title || 'Error',
+                    pill: 'bg-rose-500/15 text-rose-600 dark:text-rose-400',
+                    bar: 'bg-rose-500',
+                    svg: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>'
+                },
+                warning: {
+                    label: title || 'Heads Up',
+                    pill: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+                    bar: 'bg-amber-500',
+                    svg: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
+                },
+                info: {
+                    label: title || 'Notification',
+                    pill: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400',
+                    bar: 'bg-indigo-500',
+                    svg: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>'
+                }
+            };
+            const cfg = meta[cat] || meta.info;
+
+            const card = document.createElement('div');
+            card.className = 'eo-toast pointer-events-auto relative overflow-hidden rounded-2xl p-3.5 pr-4 flex items-start gap-3';
+            card.setAttribute('role', 'status');
+
+            const iconWrap = document.createElement('span');
+            iconWrap.className = `w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${cfg.pill}`;
+            iconWrap.innerHTML = cfg.svg;
+
+            const body = document.createElement('div');
+            body.className = 'flex-1 min-w-0';
+            const heading = document.createElement('p');
+            heading.className = 'text-xs font-extrabold tracking-tight leading-none mb-1';
+            heading.style.color = 'var(--text-primary)';
+            heading.textContent = cfg.label;
+            const msgEl = document.createElement('p');
+            msgEl.className = 'text-xs leading-relaxed break-words';
+            msgEl.style.color = 'var(--text-secondary)';
+            msgEl.textContent = String(message);
+            body.appendChild(heading);
+            body.appendChild(msgEl);
+
+            const closeBtn = document.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'p-1 rounded-lg opacity-60 hover:opacity-100 shrink-0 transition-opacity';
+            closeBtn.style.color = 'var(--text-muted)';
+            closeBtn.setAttribute('aria-label', 'Dismiss notification');
+            closeBtn.innerHTML = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+
+            const progress = document.createElement('div');
+            progress.className = `eo-toast-progress absolute bottom-0 left-0 right-0 h-[2.5px] ${cfg.bar}`;
+
+            card.appendChild(iconWrap);
+            card.appendChild(body);
+            card.appendChild(closeBtn);
+            card.appendChild(progress);
+            stack.appendChild(card);
+
+            let dismissed = false;
+            const dismiss = () => {
+                if (dismissed) return;
+                dismissed = true;
+                card.classList.add('is-closing');
+                setTimeout(() => card.remove(), 210);
+            };
+            let timer = setTimeout(dismiss, 4200);
+            card.addEventListener('mouseenter', () => clearTimeout(timer));
+            card.addEventListener('mouseleave', () => { timer = setTimeout(dismiss, 2000); });
+            closeBtn.addEventListener('click', dismiss);
+
+            if (!opts || !opts.silent) {
+                window.eoPlaySound(cat);
+            }
+        };
+
+        function eoConsumeFlashes() {
+            const el = document.getElementById('eo-flash-data');
+            if (!el) return;
+            try {
+                const items = JSON.parse(el.textContent || '[]');
+                el.remove();
+                items.forEach(([cat, msg], idx) => {
+                    setTimeout(() => window.eoNotify(msg, cat, '', { silent: idx > 0 }), idx * 140);
+                });
+            } catch (_) {}
+        }
+
         document.addEventListener('DOMContentLoaded', () => {
             if (window.lucide) lucide.createIcons();
+            eoConsumeFlashes();
         });
         document.addEventListener('htmx:beforeRequest', (evt) => {
             if (!evt.detail?.boosted) return;
@@ -198,6 +363,7 @@
         });
         document.addEventListener('htmx:afterSwap', () => {
             if (window.lucide) lucide.createIcons();
+            eoConsumeFlashes();
         });
         document.addEventListener('htmx:afterSettle', () => {
             const bar = document.getElementById('eo-nav-progress');
@@ -444,22 +610,12 @@
                 </div>
             </header>
 
-            <!-- Flash Toasts -->
-            {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-            <div class="fixed top-20 right-4 sm:right-6 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
-                {% for category, message in messages %}
-                <div x-data="{ show: true }" x-show="show" x-init="setTimeout(() => show = false, 4500)" x-transition
-                    class="eo-toast pointer-events-auto eo-card px-4 py-3 flex items-start gap-3 border-l-4
-                         {% if category == 'success' %}border-l-emerald-500{% elif category == 'danger' %}border-l-rose-500{% elif category == 'warning' %}border-l-amber-500{% else %}border-l-indigo-500{% endif %}">
-                    <i data-lucide="{{ 'check-circle-2' if category == 'success' else 'alert-triangle' if category == 'warning' else 'alert-circle' if category == 'danger' else 'info' }}"
-                        class="w-4 h-4 mt-0.5 shrink-0 {% if category == 'success' %}text-emerald-600{% elif category == 'danger' %}text-rose-600{% elif category == 'warning' %}text-amber-600{% else %}text-indigo-600{% endif %}"></i>
-                    <span class="text-sm font-medium flex-1" style="color: var(--text-primary);">{{ message }}</span>
-                    <button @click="show = false" class="text-slate-400 hover:text-slate-600"><i data-lucide="x"
-                            class="w-3.5 h-3.5"></i></button>
-                </div>
-                {% endfor %}
-            </div>
+            <!-- Professional Unified Notification Stack -->
+            <div id="eo-toast-stack" aria-live="polite"
+                class="fixed top-16 sm:top-20 inset-x-3 sm:inset-x-auto sm:right-6 sm:w-[370px] z-[60] flex flex-col gap-2.5 pointer-events-none"></div>
+            {% with flashed = get_flashed_messages(with_categories=true) %}
+            {% if flashed %}
+            <script id="eo-flash-data" type="application/json">{{ flashed | tojson }}</script>
             {% endif %}
             {% endwith %}
 

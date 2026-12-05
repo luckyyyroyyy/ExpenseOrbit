@@ -237,6 +237,7 @@
 
             statusEl.textContent = 'Receipt scanned! Review auto-filled fields.';
             statusEl.className = 'mt-3 text-xs font-semibold text-center text-emerald-600';
+            if (window.eoNotify) window.eoNotify('Receipt details extracted. Review and save.', 'success', 'Receipt Scanned');
 
             if (data.amount) document.getElementById('amount').value = data.amount;
             if (data.date) document.getElementById('date').value = data.date;
@@ -384,10 +385,12 @@
             };
             if (typeof saveExpenseOffline === 'function') {
                 saveExpenseOffline(expenseData).then(() => {
-                    alert("Saved offline! It will sync automatically when you reconnect.");
+                    if (window.eoNotify) window.eoNotify('Saved offline! Will sync automatically when reconnected.', 'info', 'Saved Locally');
                     document.getElementById('expense-form').reset();
-                    window.location.href = '/dashboard';
-                }).catch(err => alert("Failed to save offline: " + err));
+                    setTimeout(() => { window.location.href = '/dashboard'; }, 750);
+                }).catch(err => {
+                    if (window.eoNotify) window.eoNotify('Failed to save offline: ' + err, 'danger', 'Offline Error');
+                });
             }
         }
     });
