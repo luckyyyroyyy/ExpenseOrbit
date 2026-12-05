@@ -395,11 +395,10 @@
 
                 <div class="flex items-center gap-1.5 sm:gap-3 shrink-0">
                     <button @click="openPalette()"
-                        class="sm:hidden eo-tap inline-flex items-center gap-1 px-2.5 h-10 rounded-xl border text-xs font-semibold"
-                        style="background-color: var(--brand-primary-soft); border-color: rgba(79,70,229,0.2); color: var(--brand-primary);"
-                        aria-label="Quick command">
-                        <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
-                        <span>Quick</span>
+                        class="sm:hidden eo-tap w-9 h-9 rounded-xl border flex items-center justify-center transition-colors"
+                        style="background-color: var(--bg-surface); border-color: var(--border-color); color: var(--text-secondary);"
+                        aria-label="Search or Quick Add">
+                        <i data-lucide="search" class="w-4 h-4"></i>
                     </button>
 
                     <a href="{{ url_for('add_income') }}" hx-boost="true"
