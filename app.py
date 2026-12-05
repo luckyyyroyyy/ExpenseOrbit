@@ -5,6 +5,11 @@ import sys
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from flask_wtf.csrf import CSRFProtect, CSRFError
+from flask_caching import Cache
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from flask_compress import Compress
+import redis as redis_lib
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
@@ -52,8 +57,10 @@ app.config['SESSION_COOKIE_SECURE'] = (
     os.environ.get("SESSION_COOKIE_SECURE", "").lower() == "true" or IS_PRODUCTION
 )
 app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024  # 5 MB upload limit
+app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 604800  # 7 days static asset caching
 
 csrf = CSRFProtect(app)
+Compress(app)
 
 if sys.platform == 'win32':
     # Try multiple common paths for Tesseract OCR on Windows
@@ -88,8 +95,35 @@ database_url = os.environ.get("DATABASE_URL", "").strip()
 if database_url.startswith("postgres://"):
     database_url = database_url.replace("postgres://", "postgresql://", 1)
 
-app.config['SQLALCHEMY_DATABASE_URI'] = database_url or ('sqlite:///' + os.path.join(BASE_DIR, 'expenses.db'))
+db_uri = database_url or ('sqlite:///' + os.path.join(BASE_DIR, 'expenses.db'))
+app.config['SQLALCHEMY_DATABASE_URI'] = db_uri
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+
+engine_options = {
+    'pool_pre_ping': True,
+    'pool_recycle': 300,
+}
+if not db_uri.startswith('sqlite'):
+    engine_options['pool_size'] = 5
+    engine_options['max_overflow'] = 10
+app.config['SQLALCHEMY_ENGINE_OPTIONS'] = engine_options
+
+REDIS_URL = os.environ.get("REDIS_URL", "").strip()
+if REDIS_URL:
+    app.config['CACHE_TYPE'] = 'RedisCache'
+    app.config['CACHE_REDIS_URL'] = REDIS_URL
+else:
+    app.config['CACHE_TYPE'] = 'SimpleCache'
+app.config['CACHE_DEFAULT_TIMEOUT'] = 300
+
+cache = Cache(app)
+limiter = Limiter(
+    key_func=get_remote_address,
+    app=app,
+    storage_uri=REDIS_URL or "memory://",
+    swallow_errors=True,
+    strategy="fixed-window",
+)
 
 db = SQLAlchemy(app)
 migrate = Migrate(app, db)
@@ -122,29 +156,29 @@ class SmsEvent(db.Model):
     account_ref = db.Column(db.String(80))
     payment_mode = db.Column(db.String(50))
     category = db.Column(db.String(100))
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), index=True)
 
 class Expense(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     amount = db.Column(db.Float)
     category = db.Column(db.String(100))
     note = db.Column(db.String(200))
-    expense_date = db.Column(db.Date)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
+    expense_date = db.Column(db.Date, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), index=True)
 
 class Income(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     source = db.Column(db.String(100))
     amount = db.Column(db.Float)
-    income_date = db.Column(db.Date)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
+    income_date = db.Column(db.Date, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), index=True)
 
 class Budget(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     category = db.Column(db.String(100))
     monthly_limit = db.Column(db.Float)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), index=True)
 
 class Subscription(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -153,7 +187,7 @@ class Subscription(db.Model):
     category = db.Column(db.String(100))
     billing_day = db.Column(db.Integer)
     last_processed_date = db.Column(db.Date, nullable=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), index=True)
 
 class Category(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -161,7 +195,7 @@ class Category(db.Model):
     type = db.Column(db.String(50)) # 'Expense' or 'Income'
     icon = db.Column(db.String(50), default="fa-tag")
     color = db.Column(db.String(20), default="#8b5cf6")
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), index=True)
 
 class SavingsGoal(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -170,7 +204,7 @@ class SavingsGoal(db.Model):
     current_amount = db.Column(db.Float, default=0.0)
     deadline = db.Column(db.Date, nullable=True)
     color = db.Column(db.String(20), default="#10b981")
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), index=True)
 
 def _ensure_schema_columns():
     """Safely add newly introduced columns on pre-existing databases."""
@@ -196,6 +230,27 @@ def _ensure_schema_columns():
             changed = True
         if changed:
             db.session.commit()
+
+    tables = set(inspector.get_table_names())
+    index_specs = [
+        ('sms_event', 'ix_sms_event_created_at', 'created_at'),
+        ('sms_event', 'ix_sms_event_user_id', 'user_id'),
+        ('expense', 'ix_expense_expense_date', 'expense_date'),
+        ('expense', 'ix_expense_user_id', 'user_id'),
+        ('income', 'ix_income_income_date', 'income_date'),
+        ('income', 'ix_income_user_id', 'user_id'),
+        ('budget', 'ix_budget_user_id', 'user_id'),
+        ('subscription', 'ix_subscription_user_id', 'user_id'),
+        ('category', 'ix_category_user_id', 'user_id'),
+        ('savings_goal', 'ix_savings_goal_user_id', 'user_id'),
+    ]
+    idx_changed = False
+    for table_name, index_name, col_name in index_specs:
+        if table_name in tables:
+            db.session.execute(db.text(f"CREATE INDEX IF NOT EXISTS {index_name} ON {table_name} ({col_name})"))
+            idx_changed = True
+    if idx_changed:
+        db.session.commit()
 
 with app.app_context():
     try:
@@ -223,6 +278,15 @@ def inject_globals():
         'currencies': CURRENCY_MAP,
         'active_endpoint': request.endpoint or '',
     }
+
+def invalidate_user_cache(user_id):
+    """Clear cached per-user aggregations after financial mutations."""
+    if not user_id:
+        return
+    try:
+        cache.delete(f"report_6m:{user_id}")
+    except Exception:
+        app.logger.warning("Failed to invalidate cache for user %s", user_id)
 
 # ================= SEED DEFAULTS =================
 def seed_default_categories(user_id):
@@ -303,6 +367,7 @@ def login_required(f):
 
 # ================= REGISTER =================
 @app.route('/register', methods=['GET','POST'])
+@limiter.limit("20 per minute", methods=["POST"])
 def register():
     if request.method == 'POST':
         name = request.form.get('name', '').strip()
@@ -336,6 +401,7 @@ def register():
 
 # ================= LOGIN =================
 @app.route('/login', methods=['GET','POST'])
+@limiter.limit("30 per minute", methods=["POST"])
 def login():
     if request.method == 'POST':
         email = request.form.get('email', '').strip().lower()
@@ -413,6 +479,7 @@ def _complete_oauth_login(provider, subject_id, email, full_name):
     return redirect(url_for('index'))
 
 @app.route('/auth/google')
+@limiter.limit("20 per minute")
 def auth_google():
     client_id = os.environ.get('GOOGLE_CLIENT_ID', '').strip()
     client_secret = os.environ.get('GOOGLE_CLIENT_SECRET', '').strip()
@@ -436,6 +503,7 @@ def auth_google():
     return redirect(f"https://accounts.google.com/o/oauth2/v2/auth?{params}")
 
 @app.route('/auth/google/callback')
+@limiter.limit("20 per minute")
 def auth_google_callback():
     if request.args.get('error'):
         flash("Google sign-in was cancelled or denied.", "warning")
@@ -987,6 +1055,7 @@ def record_sms_transaction(user, sms_text):
     db.session.add(entry)
     db.session.add(sms_log)
     db.session.commit()
+    invalidate_user_cache(user.id)
     return True, parsed, sms_log
 
 # ================= ADD AUTO EXPENSE =================
@@ -1035,6 +1104,7 @@ def api_add_expense():
         )
         db.session.add(expense)
         db.session.commit()
+        invalidate_user_cache(session['user_id'])
         return jsonify({"success": True, "message": "Expense synced successfully!"})
     except (ValueError, TypeError):
         return jsonify({"success": False, "message": "Invalid expense payload."}), 400
@@ -1096,6 +1166,7 @@ def parse_quick_command(raw_text, user_id):
     }
 
 @app.route('/api/quick_add', methods=['POST'])
+@limiter.limit("60 per minute")
 @login_required
 def api_quick_add():
     data = request.get_json(silent=True) or {}
@@ -1124,6 +1195,7 @@ def api_quick_add():
 
     db.session.add(item)
     db.session.commit()
+    invalidate_user_cache(session['user_id'])
     _, symbol = get_user_currency()
     return jsonify({
         "success": True,
@@ -1268,6 +1340,7 @@ def add_expense():
         )
         db.session.add(expense)
         db.session.commit()
+        invalidate_user_cache(session['user_id'])
         flash("Expense added successfully!", "success")
         return redirect(url_for('index'))
 
@@ -1303,6 +1376,7 @@ def edit_expense(id):
         expense.note = note
         expense.expense_date = parse_date(date_raw)
         db.session.commit()
+        invalidate_user_cache(session['user_id'])
         flash("Expense updated successfully", "success")
         return redirect(url_for('index'))
 
@@ -1338,6 +1412,7 @@ def add_income():
         )
         db.session.add(income)
         db.session.commit()
+        invalidate_user_cache(session['user_id'])
         flash("Income added successfully", "success")
         return redirect(url_for('index'))
 
@@ -1371,6 +1446,7 @@ def edit_income(id):
         income.amount = amount
         income.income_date = parse_date(date_raw)
         db.session.commit()
+        invalidate_user_cache(session['user_id'])
         flash("Income updated successfully", "success")
         return redirect(url_for('transactions'))
 
@@ -1383,6 +1459,7 @@ def delete_income(id):
     income = Income.query.filter_by(id=id, user_id=session['user_id']).first_or_404()
     db.session.delete(income)
     db.session.commit()
+    invalidate_user_cache(session['user_id'])
     flash("Income deleted successfully", "success")
     return redirect(request.referrer or url_for('transactions'))
 
@@ -1435,6 +1512,7 @@ def delete_expense(id):
     expense = Expense.query.filter_by(id=id, user_id=session['user_id']).first_or_404()
     db.session.delete(expense)
     db.session.commit()
+    invalidate_user_cache(session['user_id'])
     flash("Expense deleted successfully", "success")
     return redirect(url_for('index'))
 
@@ -1482,7 +1560,16 @@ def export_csv():
 @login_required
 def report_page():
     user_id = session['user_id']
-    
+    cache_key = f"report_6m:{user_id}"
+    cached_report = None
+    try:
+        cached_report = cache.get(cache_key)
+    except Exception:
+        app.logger.warning("Cache read failed for %s", cache_key)
+
+    if cached_report is not None:
+        return render_template('report.html', **cached_report)
+
     # Lifetime totals
     total_lifetime_income = db.session.query(db.func.sum(Income.amount)).filter_by(user_id=user_id).scalar() or 0
     total_lifetime_expense = db.session.query(db.func.sum(Expense.amount)).filter_by(user_id=user_id).scalar() or 0
@@ -1518,15 +1605,22 @@ def report_page():
         income_data.append(m_inc)
         expense_data.append(m_exp)
         savings_data.append(m_inc - m_exp)
-        
-    return render_template('report.html', 
-                          total_lifetime_income=total_lifetime_income,
-                          total_lifetime_expense=total_lifetime_expense,
-                          total_balance=total_balance,
-                          months_labels=months_labels,
-                          income_data=income_data,
-                          expense_data=expense_data,
-                          savings_data=savings_data)
+
+    report_payload = {
+        'total_lifetime_income': total_lifetime_income,
+        'total_lifetime_expense': total_lifetime_expense,
+        'total_balance': total_balance,
+        'months_labels': months_labels,
+        'income_data': income_data,
+        'expense_data': expense_data,
+        'savings_data': savings_data,
+    }
+    try:
+        cache.set(cache_key, report_payload, timeout=300)
+    except Exception:
+        app.logger.warning("Cache write failed for %s", cache_key)
+
+    return render_template('report.html', **report_payload)
 
 # ================= ADVANCED PDF REPORT =================
 @app.route('/report')
@@ -1962,6 +2056,7 @@ def delete_goal(id):
 
 # ================= RECEIPT SCANNING (OCR) =================
 @app.route('/scan_receipt', methods=['POST'])
+@limiter.limit("20 per minute")
 @login_required
 def scan_receipt():
     if 'receipt' not in request.files:
@@ -2051,6 +2146,7 @@ def sw():
     response = make_response(send_from_directory('static', 'sw.js'))
     response.headers['Content-Type'] = 'application/javascript'
     response.headers['Service-Worker-Allowed'] = '/'
+    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
     return response
 
 # ================= LIVE SMS DETECTOR =================
@@ -2175,8 +2271,9 @@ def api_sms_simulate():
         "message": f"Detected {result['tx_type'].upper()}: {symbol}{result['amount']:,.2f} ({result['counterparty']})"
     })
 
-@csrf.exempt
 @app.route('/api/sms/ingest', methods=['POST'])
+@limiter.limit("60 per minute")
+@csrf.exempt
 def api_sms_ingest():
     data = request.get_json(silent=True) or {}
     token = (request.headers.get('X-SMS-Token') or data.get('token') or request.form.get('token') or '').strip()
@@ -2268,12 +2365,21 @@ def settings():
 # ================= HEALTH CHECK & ERROR HANDLERS =================
 @app.route('/health')
 def health():
+    cache_backend = "memory"
+    if REDIS_URL:
+        try:
+            redis_lib.from_url(REDIS_URL, socket_connect_timeout=2).ping()
+            cache_backend = "redis"
+        except Exception:
+            app.logger.warning("Redis ping failed in /health")
+            cache_backend = "degraded"
+
     try:
         db.session.execute(db.text('SELECT 1'))
-        return jsonify({"status": "ok"}), 200
+        return jsonify({"status": "ok", "database": "ok", "cache": cache_backend}), 200
     except Exception:
         app.logger.exception("Health check failed")
-        return jsonify({"status": "error"}), 500
+        return jsonify({"status": "error", "database": "error", "cache": cache_backend}), 500
 
 @app.errorhandler(CSRFError)
 def handle_csrf_error(e):
@@ -2288,6 +2394,21 @@ def handle_file_too_large(e):
         return jsonify({"error": True, "message": "Uploaded file exceeds the 5 MB limit."}), 413
     flash("Uploaded file is too large (max 5 MB).", "danger")
     return redirect(request.referrer or url_for('index'))
+
+@app.errorhandler(429)
+def handle_rate_limit(e):
+    if request.path.startswith('/api/') or request.path == '/scan_receipt' or request.is_json:
+        return jsonify({
+            "success": False,
+            "error": True,
+            "message": "Rate limit exceeded. Please slow down and try again shortly."
+        }), 429
+    flash("Too many requests. Please wait a moment and try again.", "warning")
+    if request.path == '/register':
+        return make_response(render_template('register.html'), 429)
+    if request.path == '/login':
+        return make_response(render_template('login.html'), 429)
+    return make_response("Too many requests. Please slow down and try again shortly.", 429)
 
 # ================= RUN =================
 if __name__ == '__main__':
