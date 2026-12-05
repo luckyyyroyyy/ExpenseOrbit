@@ -98,7 +98,7 @@ def _extract_service_url(raw_val, schemes):
     if not val:
         return ""
     scheme_group = "|".join(re.escape(s) for s in schemes)
-    match = re.search(rf'((?:{scheme_group})://\S+)', val)
+    match = re.search(rf'((?:{scheme_group})(?:\+[A-Za-z0-9_]+)?://\S+)', val)
     if match:
         extracted = match.group(1).rstrip('\'"')
         if "--tls" in val and extracted.startswith("redis://"):
@@ -109,6 +109,8 @@ def _extract_service_url(raw_val, schemes):
 database_url = _extract_service_url(os.environ.get("DATABASE_URL", ""), ("postgresql", "postgres", "sqlite"))
 if database_url.startswith("postgres://"):
     database_url = database_url.replace("postgres://", "postgresql://", 1)
+elif database_url.startswith("postgresql+psycopg://"):
+    database_url = database_url.replace("postgresql+psycopg://", "postgresql://", 1)
 
 db_uri = database_url or ('sqlite:///' + os.path.join(BASE_DIR, 'expenses.db'))
 app.config['SQLALCHEMY_DATABASE_URI'] = db_uri
