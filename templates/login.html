@@ -19,12 +19,12 @@
         })();
     </script>
     <link rel="stylesheet" href="{{ url_for('static', filename='tailwind.min.css') }}?v=1">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=4.3">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=4.4">
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
     <script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
 </head>
 
-<body class="eo-bg-grid min-h-screen flex flex-col relative overflow-x-hidden" x-data="authShowcase()">
+<body class="eo-bg-grid min-h-screen flex flex-col relative" x-data="authShowcase()">
     <!-- Soft Daylight Ambient Glows (desktop/tablet only for mobile GPU smoothness) -->
     <div class="hidden sm:block fixed inset-0 -z-10 pointer-events-none overflow-hidden">
         <div class="absolute -top-28 -left-20 w-[440px] h-[440px] rounded-full bg-indigo-500/10 blur-3xl"></div>
