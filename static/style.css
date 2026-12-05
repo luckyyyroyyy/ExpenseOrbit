@@ -216,9 +216,12 @@ body {
     font-weight: 400;
 }
 
-/* Buttons */
-.eo-btn-primary {
+/* Buttons (zero-specificity display so Tailwind utilities like hidden/md:inline-flex override cleanly) */
+:where(.eo-btn-primary, .eo-btn-secondary) {
     display: inline-flex;
+}
+
+.eo-btn-primary {
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
@@ -247,7 +250,6 @@ body {
 }
 
 .eo-btn-secondary {
-    display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 0.5rem;

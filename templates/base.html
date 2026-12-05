@@ -35,8 +35,8 @@
     </script>
 
     <!-- Precompiled Tailwind CSS & Design System Tokens -->
-    <link rel="stylesheet" href="{{ url_for('static', filename='tailwind.min.css') }}?v=1">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=4.4">
+    <link rel="stylesheet" href="{{ url_for('static', filename='tailwind.min.css') }}?v=2">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=4.5">
 
     <!-- HTMX, Alpine.js, Lucide Icons, Offline Sync (deferred, loaded once across boosted navigations) -->
     <script defer src="https://unpkg.com/htmx.org@2.0.4"></script>
@@ -375,10 +375,10 @@
                     </button>
 
                     <!-- Mobile Brand Title -->
-                    <a href="{{ url_for('index') }}" hx-boost="true" class="lg:hidden flex items-center gap-2 no-underline min-w-0">
+                    <a href="{{ url_for('index') }}" hx-boost="true" class="lg:hidden flex items-center gap-2 no-underline shrink-0">
                         <img src="{{ url_for('static', filename='logo.png') }}?v=4" alt="ExpenseOrbit"
-                            class="w-9 h-9 rounded-lg object-cover shrink-0">
-                        <span class="font-bold text-sm tracking-tight truncate"
+                            class="w-9 h-9 rounded-xl object-cover shrink-0 ring-1 ring-indigo-500/15">
+                        <span class="font-bold text-sm tracking-tight whitespace-nowrap"
                             style="color: var(--text-primary);">ExpenseOrbit</span>
                     </a>
 
@@ -418,7 +418,7 @@
 
                     <!-- User Chip -->
                     <a href="{{ url_for('settings') }}" hx-boost="true"
-                        class="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full border no-underline transition-colors"
+                        class="flex items-center gap-2 p-1 sm:pl-1.5 sm:pr-3 sm:py-1 rounded-full border no-underline transition-colors shrink-0"
                         style="background-color: var(--bg-surface); border-color: var(--border-color);">
                         <span
                             class="w-7 h-7 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center uppercase">

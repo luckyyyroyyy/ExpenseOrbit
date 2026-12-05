@@ -1,7 +1,7 @@
-const CACHE_NAME = 'expenseorbit-v10';
+const CACHE_NAME = 'expenseorbit-v11';
 const ASSETS_TO_CACHE = [
-  '/static/tailwind.min.css?v=1',
-  '/static/style.css?v=4.4',
+  '/static/tailwind.min.css?v=2',
+  '/static/style.css?v=4.5',
   '/static/offline.js',
   '/static/manifest.json',
   '/static/logo.png?v=4',
