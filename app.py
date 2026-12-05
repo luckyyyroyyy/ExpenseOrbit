@@ -1381,7 +1381,7 @@ def transactions():
         all_categories=all_categories,
     )
 
-    if request.headers.get('HX-Request') == 'true':
+    if request.headers.get('HX-Request') == 'true' and request.headers.get('HX-Boosted') != 'true':
         return render_template('partials/transactions_table.html', **context)
 
     return render_template('transactions.html', **context)
