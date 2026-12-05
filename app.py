@@ -56,6 +56,8 @@ app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 app.config['SESSION_COOKIE_SECURE'] = (
     os.environ.get("SESSION_COOKIE_SECURE", "").lower() == "true" or IS_PRODUCTION
 )
+app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=30)
+app.config['SESSION_REFRESH_EACH_REQUEST'] = True
 app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024  # 5 MB upload limit
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 604800  # 7 days static asset caching
 
@@ -179,6 +181,7 @@ class User(db.Model):
     sms_webhook_token = db.Column(db.String(64), unique=True, nullable=True)
     oauth_provider = db.Column(db.String(32), default='local')
     oauth_sub = db.Column(db.String(200), nullable=True)
+    avatar_url = db.Column(db.String(500), nullable=True)
 
 class SmsEvent(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -261,6 +264,9 @@ def _ensure_schema_columns():
         if 'oauth_sub' not in columns:
             db.session.execute(db.text(f"ALTER TABLE {user_table} ADD COLUMN oauth_sub VARCHAR(200)"))
             changed = True
+        if 'avatar_url' not in columns:
+            db.session.execute(db.text(f"ALTER TABLE {user_table} ADD COLUMN avatar_url VARCHAR(500)"))
+            changed = True
         if changed:
             db.session.commit()
 
@@ -302,6 +308,19 @@ def get_user_currency():
     code = code if code in CURRENCY_MAP else 'INR'
     return code, CURRENCY_MAP[code]
 
+@app.before_request
+def _keep_session_persistent():
+    if 'user_id' in session and not session.permanent:
+        session.permanent = True
+
+def _get_user_avatar():
+    if 'user_id' not in session:
+        return ''
+    if 'user_avatar' not in session:
+        user = db.session.get(User, session['user_id'])
+        session['user_avatar'] = (user.avatar_url if user and user.avatar_url else '')
+    return session.get('user_avatar', '')
+
 @app.context_processor
 def inject_globals():
     code, symbol = get_user_currency()
@@ -310,6 +329,7 @@ def inject_globals():
         'currency_symbol': symbol,
         'currencies': CURRENCY_MAP,
         'active_endpoint': request.endpoint or '',
+        'user_avatar': _get_user_avatar(),
     }
 
 def invalidate_user_cache(user_id):
@@ -454,9 +474,11 @@ def login():
             return redirect(url_for('login'))
 
         if user and user.password and check_password_hash(user.password, password):
+            session.permanent = True
             session['user_id'] = user.id
             session['user_name'] = user.name
             session['user_currency'] = user.currency or 'INR'
+            session['user_avatar'] = user.avatar_url or ''
             seed_default_categories(user.id)
             return redirect(url_for('index'))
 
@@ -480,20 +502,36 @@ def _verify_oauth_state(state_token, expected_provider):
     except (BadSignature, SignatureExpired, Exception):
         return None
 
-def _complete_oauth_login(provider, subject_id, email, full_name):
+def _complete_oauth_login(provider, subject_id, email, full_name, avatar_url=None):
     normalized_email = (email or '').strip().lower()
     if not normalized_email:
         flash("Your provider did not share an email address.", "danger")
         return redirect(url_for('login'))
 
+    clean_avatar = None
+    if isinstance(avatar_url, str) and avatar_url.strip().startswith('https://'):
+        clean_avatar = avatar_url.strip()[:500]
+
     user = User.query.filter_by(oauth_provider=provider, oauth_sub=subject_id).first()
-    if not user:
+    if user:
+        changed = False
+        if clean_avatar and user.avatar_url != clean_avatar:
+            user.avatar_url = clean_avatar
+            changed = True
+        if full_name and not user.name:
+            user.name = full_name.strip()[:100]
+            changed = True
+        if changed:
+            db.session.commit()
+    else:
         user = User.query.filter_by(email=normalized_email).first()
         if user:
             user.oauth_provider = provider
             user.oauth_sub = subject_id
             if not user.name and full_name:
-                user.name = full_name
+                user.name = full_name.strip()[:100]
+            if clean_avatar:
+                user.avatar_url = clean_avatar
             db.session.commit()
         else:
             display_name = (full_name or normalized_email.split('@')[0]).strip()[:100]
@@ -503,14 +541,17 @@ def _complete_oauth_login(provider, subject_id, email, full_name):
                 password=None,
                 oauth_provider=provider,
                 oauth_sub=subject_id,
+                avatar_url=clean_avatar,
             )
             db.session.add(user)
             db.session.commit()
 
     seed_default_categories(user.id)
+    session.permanent = True
     session['user_id'] = user.id
     session['user_name'] = user.name
     session['user_currency'] = user.currency or 'INR'
+    session['user_avatar'] = user.avatar_url or ''
     flash(f"Signed in with {provider.title()} as {user.name}.", "success")
     return redirect(url_for('index'))
 
@@ -598,6 +639,7 @@ def auth_google_callback():
             claims.get('sub'),
             claims.get('email'),
             claims.get('name') or claims.get('given_name'),
+            avatar_url=claims.get('picture'),
         )
     except Exception:
         app.logger.exception("Google OAuth callback error")

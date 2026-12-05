@@ -421,10 +421,21 @@
                     <a href="{{ url_for('settings') }}" hx-boost="true"
                         class="flex items-center gap-2 p-1 sm:pl-1.5 sm:pr-3 sm:py-1 rounded-full border no-underline transition-colors shrink-0"
                         style="background-color: var(--bg-surface); border-color: var(--border-color);">
+                        {% if user_avatar %}
+                        <img src="{{ user_avatar }}" alt="{{ session.get('user_name', 'User') }}"
+                            referrerpolicy="no-referrer"
+                            onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+                            class="w-7 h-7 rounded-full object-cover shrink-0 ring-1 ring-indigo-500/20">
+                        <span style="display: none;"
+                            class="w-7 h-7 rounded-full bg-indigo-600 text-white text-xs font-bold items-center justify-center uppercase">
+                            {{ (session.get('user_name', 'U')[:1]) }}
+                        </span>
+                        {% else %}
                         <span
                             class="w-7 h-7 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center uppercase">
                             {{ (session.get('user_name', 'U')[:1]) }}
                         </span>
+                        {% endif %}
                         <span class="hidden sm:inline text-xs font-semibold truncate max-w-[110px]"
                             style="color: var(--text-primary);">
                             {{ session.get('user_name', 'Account') }}
