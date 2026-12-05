@@ -1,8 +1,8 @@
 import sys
 import os
 
-# add current directory to sys path so we can import app
-sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
+# Add project root directory to sys.path so we can import app
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from app import parse_sms
 

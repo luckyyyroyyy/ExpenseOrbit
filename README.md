@@ -72,23 +72,33 @@
 ```text
 ExpenseOrbit/
 │
-├── app.py                      # Main application (routes, models, logic)
+├── app.py                      # Main Flask application (routes, models, caching, OAuth, APIs)
 ├── requirements.txt            # Python dependencies
-├── expenses.db                 # SQLite database (auto-generated)
+├── Dockerfile                  # Production Gunicorn container build
+├── .env.example                # Environment variables template
+├── .dockerignore               # Docker build exclusions
+├── .gitignore                  # Git exclusions
+├── README.md                   # Project documentation
 │
-├── static/                     # Frontend assets
-│   ├── style.css               # Midnight Aurora design system
+├── static/                     # Frontend & PWA assets
+│   ├── logo.png                # Brand mark
+│   ├── favicon.png             # App icon & PWA shortcut icon
+│   ├── style.css               # Design system & responsive styles
 │   ├── offline.js              # IndexedDB and background sync logic
 │   ├── manifest.json           # PWA manifest
 │   └── sw.js                   # Service Worker (offline caching)
 │
-└── templates/                  # Jinja2 HTML templates
-    ├── base.html               # Global layout, navbar, hamburger menu
-    ├── dashboard.html          # Main dashboard with charts, gamification & insights
-    ├── settings.html           # User profile & account management
-    ├── add_expense.html        # Add expense form + AI receipt scanner
-    ├── report.html             # Monthly PDF & CSV export
-    └── ...                     # Other views
+├── templates/                  # Jinja2 HTML templates
+│   ├── base.html               # Global layout, navigation, Quick-Add modal
+│   ├── landing.html            # Public overview page
+│   ├── login.html / register.html
+│   ├── dashboard.html          # Main dashboard, charts, streaks & insights
+│   ├── transactions.html       # Unified ledger (+ partials/transactions_table.html)
+│   ├── report.html             # Analytics, PDF & CSV export
+│   └── ...                     # Expense, income, budgets, goals, SMS & settings views
+│
+└── tests/                      # Automated test scripts
+    └── test_parser.py          # SMS parser unit tests
 ```
 
 ---

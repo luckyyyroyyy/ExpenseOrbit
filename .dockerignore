@@ -11,4 +11,4 @@ venv/
 line_chart.png
 pie_chart.png
 monthly_report.pdf
-fix_css.py
+tests/
