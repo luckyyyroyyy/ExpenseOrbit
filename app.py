@@ -1,6 +1,6 @@
 from flask import Flask, render_template, request, redirect, url_for, flash, send_file, session, make_response, send_from_directory, jsonify, abort
 import pytesseract
-from PIL import Image as PILImage
+from PIL import Image as PILImage, ImageOps
 import sys
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
@@ -2174,6 +2174,136 @@ def delete_goal(id):
     return redirect(url_for('goals'))
 
 # ================= RECEIPT SCANNING (OCR) =================
+def _extract_receipt_date(text):
+    """Strictly extract a plausible receipt date without silently defaulting to today."""
+    if not text:
+        return None
+    date_candidates = re.findall(
+        r'(\d{4}[./\-]\d{1,2}[./\-]\d{1,2}|\d{1,2}[./\-\s]+[A-Za-z]{3,9}[./\-\s,]+\d{2,4}|\d{1,2}[./\-]\d{1,2}[./\-]\d{2,4}|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{2,4})',
+        text,
+    )
+    formats = (
+        '%Y-%m-%d', '%Y/%m/%d', '%Y.%m.%d',
+        '%d-%m-%Y', '%d/%m/%Y', '%d.%m.%Y',
+        '%d-%m-%y', '%d/%m/%y', '%d.%m.%y',
+        '%m/%d/%Y', '%m-%d-%Y', '%m/%d/%y', '%m-%d-%y',
+        '%d %b %Y', '%d-%b-%Y', '%d/%b/%Y', '%d %b %y', '%d-%b-%y',
+        '%d %B %Y', '%d-%B-%Y', '%d %B %y', '%d-%B-%y',
+        '%b %d, %Y', '%b %d %Y', '%B %d, %Y', '%B %d %Y',
+    )
+    max_year = datetime.today().year + 1
+    for raw in date_candidates:
+        cleaned = re.sub(r'\s+', ' ', raw.strip().rstrip(',.'))
+        for fmt in formats:
+            try:
+                dt = datetime.strptime(cleaned, fmt).date()
+                if 2015 <= dt.year <= max_year:
+                    return dt.strftime('%Y-%m-%d')
+            except ValueError:
+                continue
+    return None
+
+def parse_receipt_text(text):
+    """Extract merchant, total amount, date, and category from OCR receipt text."""
+    raw_lines = [re.sub(r'\s+', ' ', ln).strip() for ln in (text or '').splitlines() if ln.strip()]
+    joined_lower = (text or '').lower()
+
+    def _clean_numeric_line(ln):
+        # Remove thousands commas like 1,370.25 and OCR spaces around decimal point like "450 . 00"
+        s = re.sub(r'(?<=\d),(?=\d{3}\b)', '', ln)
+        s = re.sub(r'(\d)\s*\.\s*(\d{2})\b', r'\1.\2', s)
+        return s
+
+    # 1. Amount extraction (scan bottom-up so Grand Total / Net Payable wins over Sub Total / Tax)
+    amount = None
+    skip_total_re = re.compile(
+        r'\b(sub\s*-?\s*total|total\s+items?|total\s+qty|qty|quantity|cgst|sgst|igst|vat|gst|tax|discount|savings?|saved|change|cash\s+tendered|balance|round\s*off)\b',
+        re.IGNORECASE,
+    )
+    strong_total_re = re.compile(
+        r'\b(grand\s*total|net\s*total|total\s*payable|amount\s*payable|bill\s*amount|net\s*amount|total\s*amount|total\s*due|you\s*paid|paid\s*amount|total)\b',
+        re.IGNORECASE,
+    )
+
+    for ln in reversed(raw_lines):
+        if skip_total_re.search(ln) and not re.search(r'\b(grand\s*total|net\s*payable|total\s*payable)\b', ln, re.IGNORECASE):
+            continue
+        if strong_total_re.search(ln):
+            cleaned_ln = _clean_numeric_line(ln)
+            nums = re.findall(r'(?:Rs\.?|INR|₹|\$|€|£)?\s*(\d+(?:\.\d{1,2})?)', cleaned_ln, re.IGNORECASE)
+            candidates = []
+            for n in nums:
+                try:
+                    val = float(n)
+                    # Ignore 4-digit year-like integers (e.g. 2025/2026) when lacking decimals
+                    if 0 < val < 1000000 and not ('.' not in n and 1900 <= val <= 2100):
+                        candidates.append(val)
+                except ValueError:
+                    continue
+            if candidates:
+                amount = candidates[-1]
+                break
+
+    if amount is None:
+        noise_line_re = re.compile(r'\b(gstin|cin|fssai|tel|mob|phone|ph|invoice|inv|bill\s*no|pin|zip|order\s*id)\b', re.IGNORECASE)
+        fallback_prices = []
+        for ln in raw_lines:
+            if noise_line_re.search(ln):
+                continue
+            cleaned_ln = _clean_numeric_line(ln)
+            for p in re.findall(r'\b\d+\.\d{2}\b', cleaned_ln):
+                try:
+                    val = float(p)
+                    if 0 < val < 500000:
+                        fallback_prices.append(val)
+                except ValueError:
+                    continue
+        if fallback_prices:
+            amount = max(fallback_prices)
+
+    # 2. Strict Date extraction
+    date_str = _extract_receipt_date(text)
+
+    # 3. Merchant extraction (skip invoice headers, phone/GST/date boilerplate)
+    merchant = "Unknown Vendor"
+    header_noise_re = re.compile(
+        r'\b(tax\s+invoice|retail\s+invoice|bill\s+of\s+supply|cash\s+memo|receipt|welcome|thank\s*you|gstin|fssai|cin|tel|phone|mob|date|time|bill\s*no|inv(?:oice)?\s*no|cashier|table|qty|item|description|price|amount|www\.|http)\b',
+        re.IGNORECASE,
+    )
+    for ln in raw_lines[:8]:
+        if header_noise_re.search(ln):
+            continue
+        cleaned_m = re.sub(r'[^A-Za-z0-9\s&\'.-]', ' ', ln)
+        cleaned_m = re.sub(r'\s+', ' ', cleaned_m).strip(' .,-')
+        alpha_count = sum(1 for c in cleaned_m if c.isalpha())
+        if alpha_count >= 3 and len(cleaned_m) >= 3:
+            merchant = cleaned_m[:60]
+            break
+
+    # 4. Category inference from merchant + receipt items
+    combined = f"{merchant.lower()} {joined_lower}"
+    category = ""
+    if any(k in combined for k in ('swiggy', 'zomato', 'mcdonalds', 'kfc', 'starbucks', 'dominos', 'pizza', 'burger', 'coffee', 'latte', 'tea', 'cafe', 'restaurant', 'bakery', 'biryani', 'dosa', 'food')):
+        category = "Food"
+    elif any(k in combined for k in ('uber', 'ola', 'rapido', 'irctc', 'makemytrip', 'redbus', 'transport', 'taxi', 'railway', 'metro', 'petrol', 'diesel', 'fuel', 'parking', 'shell')):
+        category = "Transport"
+    elif any(k in combined for k in ('amazon', 'flipkart', 'myntra', 'ajio', 'blinkit', 'zepto', 'instamart', 'dmart', 'reliance', 'store', 'shop', 'freshmart', 'superstore', 'grocery', 'market', 'mart')):
+        category = "Shopping"
+    elif any(k in combined for k in ('apollo', 'pharmacy', 'medplus', 'pharmeasy', '1mg', 'clinic', 'hospital', 'medical')):
+        category = "Healthcare"
+    elif any(k in combined for k in ('netflix', 'spotify', 'hotstar', 'prime', 'pvr', 'inox', 'cinema', 'movie', 'bookmyshow')):
+        category = "Entertainment"
+    elif any(k in combined for k in ('electricity', 'broadband', 'wifi', 'jio', 'airtel', 'vodafone', 'bescom', 'recharge')):
+        category = "Utilities"
+
+    return {
+        "amount": amount,
+        "date": date_str,
+        "merchant": merchant,
+        "category": category,
+        "note": f"Scanned receipt from {merchant}" if merchant != "Unknown Vendor" else "Scanned receipt",
+    }
+
 @app.route('/scan_receipt', methods=['POST'])
 @limiter.limit("20 per minute")
 @login_required
@@ -2187,57 +2317,17 @@ def scan_receipt():
         
     try:
         with PILImage.open(file.stream) as image:
-            text = pytesseract.image_to_string(image)
-        
-        amount = None
-        date_str = None
-        
-        # Clean commas out to handle large formats like 1,370.25 perfectly
-        clean_text = text.replace(',', '')
-        
-        # Heuristics for Amount
-        amount_match = re.search(r'(?i)(?<!sub)(?:total|amount|due|sum|tot|pay)[^\d]*(\d+\.\d{2})', clean_text)
-        if amount_match:
-            try: amount = float(amount_match.group(1))
-            except: pass
-            
-        if not amount:
-            prices = re.findall(r'\b\d+\.\d{2}\b', clean_text)
-            if prices:
-                valid_prices = [float(p) for p in prices]
-                if valid_prices:
-                    amount = max(valid_prices)
-                    
-        # Heuristics for Date
-        date_match = re.search(r'(\d{1,2}[./\-\s]+[A-Za-z]{3,9}[./\-\s]+\d{2,4}|\d{1,4}[./\-]\d{1,2}[./\-]\d{1,4})', text)
-        if date_match:
-            try:
-                date_str = parse_date(date_match.group(1)).strftime('%Y-%m-%d')
-            except:
-                pass
-                
-        # First non-empty line as highly likely merchant
-        lines = [line.strip() for line in text.split('\n') if len(line.strip()) > 2]
-        merchant = lines[0] if lines else "Unknown Vendor"
-        merchant = re.sub(r'[^A-Za-z0-9\s&]', '', merchant)
-        
-        # Categorization logic based on merchant
-        category = ""
-        merchant_lower = merchant.lower()
-        if any(m in merchant_lower for m in ['swiggy', 'zomato', 'mcdonalds', 'kfc', 'starbucks', 'foods', 'restaurant']):
-            category = "Food"
-        elif any(m in merchant_lower for m in ['uber', 'ola', 'rapido', 'irctc', 'makemytrip', 'redbus', 'transport', 'taxi', 'railway']):
-            category = "Transport"
-        elif any(m in merchant_lower for m in ['amazon', 'flipkart', 'myntra', 'ajio', 'blinkit', 'zepto', 'instamart', 'store', 'shop', 'freshmart', 'superstore', 'grocery', 'market']):
-            category = "Shopping"
-            
+            img = ImageOps.exif_transpose(image)
+            if img.mode != 'L':
+                img = img.convert('L')
+            img.thumbnail((1400, 1400), PILImage.Resampling.LANCZOS)
+            img = ImageOps.autocontrast(img, cutoff=1)
+            text = pytesseract.image_to_string(img, config='--psm 6')
+
+        parsed = parse_receipt_text(text)
         return jsonify({
             "success": True,
-            "amount": amount,
-            "date": date_str,
-            "merchant": merchant, 
-            "category": category,
-            "note": f"Scanned receipt from {merchant}"
+            **parsed,
         })
         
     except Exception as e:
