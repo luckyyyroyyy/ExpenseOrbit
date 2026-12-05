@@ -71,12 +71,103 @@
             </div>
 
             <input type="file" id="receipt-upload" accept="image/*" class="hidden">
-            <button type="button" id="upload-btn" onclick="document.getElementById('receipt-upload').click();"
-                    class="eo-btn-primary w-full mt-2">
-                <i data-lucide="camera" class="w-4 h-4"></i>
-                <span>Upload Receipt Image</span>
-            </button>
+            <input type="file" id="receipt-camera-fallback" accept="image/*" capture="environment" class="hidden">
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-2">
+                <button type="button" id="open-scanner-btn"
+                        class="eo-btn-primary w-full">
+                    <i data-lucide="camera" class="w-4 h-4"></i>
+                    <span>Camera &amp; Photos</span>
+                </button>
+                <button type="button" id="upload-btn" onclick="document.getElementById('receipt-upload').click();"
+                        class="eo-btn-secondary w-full">
+                    <i data-lucide="image" class="w-4 h-4"></i>
+                    <span>Choose Image</span>
+                </button>
+            </div>
+
+            <div id="scan-preview-wrap" class="hidden mt-3 rounded-xl overflow-hidden border bg-white dark:bg-slate-900" style="border-color: var(--border-color);">
+                <img id="scan-preview-img" src="" alt="Scanned receipt preview" class="w-full max-h-44 object-contain">
+            </div>
             <p id="scan-status" class="mt-3 text-xs font-semibold text-center"></p>
+        </div>
+
+        <!-- WhatsApp-Style Unified Camera + Gallery Modal -->
+        <div id="camera-modal" class="hidden fixed inset-0 z-50 bg-black flex flex-col justify-between">
+            <!-- Top Bar -->
+            <div class="flex items-center justify-between px-4 py-3 text-white bg-black/60 z-10">
+                <button type="button" id="camera-close-btn" class="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center" aria-label="Close camera">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+                <span class="text-sm font-bold tracking-tight">Scan Receipt</span>
+                <button type="button" id="camera-flip-btn" class="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center" aria-label="Switch camera">
+                    <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- Live Viewfinder / Captured Preview / Permission Fallback -->
+            <div class="relative flex-1 flex items-center justify-center overflow-hidden bg-black">
+                <video id="camera-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
+                <img id="camera-captured-img" src="" alt="Captured receipt" class="hidden w-full h-full object-contain bg-black">
+                <canvas id="camera-canvas" class="hidden"></canvas>
+
+                <!-- Receipt Framing Guide -->
+                <div id="camera-guide" class="pointer-events-none absolute inset-x-8 inset-y-12 sm:inset-x-24 sm:inset-y-16 rounded-2xl border-2 border-white/40"></div>
+
+                <!-- Fallback if camera unavailable or permission denied -->
+                <div id="camera-fallback-box" class="hidden absolute inset-0 flex flex-col items-center justify-center px-6 text-center text-white bg-slate-950/95">
+                    <span class="w-14 h-14 rounded-2xl bg-indigo-600/20 text-indigo-400 flex items-center justify-center mb-4">
+                        <i data-lucide="camera-off" class="w-7 h-7"></i>
+                    </span>
+                    <p id="camera-error-msg" class="text-sm font-semibold mb-4 max-w-xs">Camera preview unavailable on this device or permission was blocked.</p>
+                    <div class="flex flex-wrap items-center justify-center gap-3">
+                        <button type="button" onclick="document.getElementById('receipt-camera-fallback').click();" class="eo-btn-primary !text-xs">
+                            <i data-lucide="camera" class="w-4 h-4"></i>
+                            <span>Open Device Camera</span>
+                        </button>
+                        <button type="button" onclick="document.getElementById('receipt-upload').click();" class="eo-btn-secondary !text-xs">
+                            <i data-lucide="image" class="w-4 h-4"></i>
+                            <span>Choose from Gallery</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bottom WhatsApp-Style Bar (Gallery left, Shutter center, Native/Confirm right) -->
+            <div class="px-6 py-5 bg-black/80 text-white z-10 pb-safe">
+                <!-- Live Capture Controls -->
+                <div id="camera-live-controls" class="flex items-center justify-between max-w-md mx-auto">
+                    <button type="button" id="camera-gallery-btn" class="flex flex-col items-center gap-1 text-white/90" aria-label="Open photo gallery">
+                        <span class="w-12 h-12 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center">
+                            <i data-lucide="image" class="w-5 h-5"></i>
+                        </span>
+                        <span class="text-[11px] font-medium">Gallery</span>
+                    </button>
+
+                    <button type="button" id="camera-shutter-btn" class="w-[72px] h-[72px] p-1 rounded-full border-4 border-white flex items-center justify-center active:scale-95 transition-transform" aria-label="Capture photo">
+                        <span class="w-14 h-14 rounded-full bg-white block"></span>
+                    </button>
+
+                    <button type="button" onclick="document.getElementById('receipt-camera-fallback').click();" class="flex flex-col items-center gap-1 text-white/90" aria-label="Native camera">
+                        <span class="w-12 h-12 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center">
+                            <i data-lucide="smartphone" class="w-5 h-5"></i>
+                        </span>
+                        <span class="text-[11px] font-medium">Native Cam</span>
+                    </button>
+                </div>
+
+                <!-- Review Captured Photo Controls -->
+                <div id="camera-confirm-controls" class="hidden flex items-center justify-between gap-3 max-w-md mx-auto">
+                    <button type="button" id="camera-retake-btn" class="eo-btn-secondary flex-1 !py-3 !bg-white/10 !text-white !border-white/25">
+                        <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                        <span>Retake</span>
+                    </button>
+                    <button type="button" id="camera-use-btn" class="eo-btn-primary flex-1 !py-3">
+                        <i data-lucide="check" class="w-4 h-4"></i>
+                        <span>Scan Receipt</span>
+                    </button>
+                </div>
+            </div>
         </div>
 
         <div class="eo-card p-5 space-y-3">
@@ -100,20 +191,30 @@
         dateInput.value = new Date().toISOString().split('T')[0];
     }
 
-    document.getElementById('receipt-upload')?.addEventListener('change', function(e) {
-        if (e.target.files.length === 0) return;
+    const statusEl = document.getElementById('scan-status');
+    const uploadBtn = document.getElementById('upload-btn');
+    const openScannerBtn = document.getElementById('open-scanner-btn');
+    const previewWrap = document.getElementById('scan-preview-wrap');
+    const previewImg = document.getElementById('scan-preview-img');
 
-        const file = e.target.files[0];
+    function showPreview(fileOrBlob) {
+        if (!previewWrap || !previewImg) return;
+        const url = URL.createObjectURL(fileOrBlob);
+        previewImg.onload = () => URL.revokeObjectURL(url);
+        previewImg.src = url;
+        previewWrap.classList.remove('hidden');
+    }
+
+    function runReceiptOcr(fileOrBlob, filename) {
+        showPreview(fileOrBlob);
         const formData = new FormData();
-        formData.append('receipt', file);
-
-        const statusEl = document.getElementById('scan-status');
-        const uploadBtn = document.getElementById('upload-btn');
+        formData.append('receipt', fileOrBlob, filename || 'receipt.jpg');
         const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
         statusEl.textContent = 'Analyzing receipt with OCR...';
         statusEl.className = 'mt-3 text-xs font-semibold text-center text-indigo-600';
-        uploadBtn.disabled = true;
+        if (uploadBtn) uploadBtn.disabled = true;
+        if (openScannerBtn) openScannerBtn.disabled = true;
 
         fetch('/scan_receipt', {
             method: 'POST',
@@ -122,7 +223,8 @@
         })
         .then(response => response.json())
         .then(data => {
-            uploadBtn.disabled = false;
+            if (uploadBtn) uploadBtn.disabled = false;
+            if (openScannerBtn) openScannerBtn.disabled = false;
             if (data.error) {
                 let html = data.message || 'Scan failed.';
                 if (data.install_url) {
@@ -150,11 +252,126 @@
             }
         })
         .catch(() => {
-            uploadBtn.disabled = false;
+            if (uploadBtn) uploadBtn.disabled = false;
+            if (openScannerBtn) openScannerBtn.disabled = false;
             statusEl.textContent = 'Connection error while scanning receipt.';
             statusEl.className = 'mt-3 text-xs font-semibold text-center text-rose-600';
         });
+    }
+
+    function handleFileInput(e) {
+        if (!e.target.files || e.target.files.length === 0) return;
+        const file = e.target.files[0];
+        closeCameraModal();
+        runReceiptOcr(file, file.name);
+        e.target.value = '';
+    }
+
+    document.getElementById('receipt-upload')?.addEventListener('change', handleFileInput);
+    document.getElementById('receipt-camera-fallback')?.addEventListener('change', handleFileInput);
+
+    // Unified WhatsApp-Style Camera + Gallery Modal
+    const modal = document.getElementById('camera-modal');
+    const video = document.getElementById('camera-video');
+    const canvas = document.getElementById('camera-canvas');
+    const capturedImg = document.getElementById('camera-captured-img');
+    const guideBox = document.getElementById('camera-guide');
+    const fallbackBox = document.getElementById('camera-fallback-box');
+    const liveControls = document.getElementById('camera-live-controls');
+    const confirmControls = document.getElementById('camera-confirm-controls');
+
+    let mediaStream = null;
+    let facingMode = 'environment';
+    let capturedBlob = null;
+
+    function stopStream() {
+        if (mediaStream) {
+            mediaStream.getTracks().forEach(t => t.stop());
+            mediaStream = null;
+        }
+        if (video) video.srcObject = null;
+    }
+
+    async function startCamera() {
+        stopStream();
+        capturedBlob = null;
+        if (fallbackBox) fallbackBox.classList.add('hidden');
+        if (capturedImg) capturedImg.classList.add('hidden');
+        if (video) video.classList.remove('hidden');
+        if (guideBox) guideBox.classList.remove('hidden');
+        if (liveControls) liveControls.classList.remove('hidden');
+        if (confirmControls) confirmControls.classList.add('hidden');
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            if (fallbackBox) fallbackBox.classList.remove('hidden');
+            return;
+        }
+
+        try {
+            mediaStream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: { ideal: facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+                audio: false
+            });
+            video.srcObject = mediaStream;
+            await video.play();
+        } catch (err) {
+            if (fallbackBox) fallbackBox.classList.remove('hidden');
+        }
+    }
+
+    function openCameraModal() {
+        if (!modal) return;
+        modal.classList.remove('hidden');
+        if (window.lucide) lucide.createIcons();
+        startCamera();
+    }
+
+    function closeCameraModal() {
+        stopStream();
+        capturedBlob = null;
+        if (modal) modal.classList.add('hidden');
+    }
+
+    openScannerBtn?.addEventListener('click', openCameraModal);
+    document.getElementById('camera-close-btn')?.addEventListener('click', closeCameraModal);
+    document.getElementById('camera-gallery-btn')?.addEventListener('click', () => {
+        document.getElementById('receipt-upload')?.click();
     });
+    document.getElementById('camera-flip-btn')?.addEventListener('click', () => {
+        facingMode = facingMode === 'environment' ? 'user' : 'environment';
+        startCamera();
+    });
+    document.getElementById('camera-shutter-btn')?.addEventListener('click', () => {
+        if (!video || !video.videoWidth) return;
+        const maxW = 1600;
+        const scale = Math.min(1, maxW / video.videoWidth);
+        canvas.width = Math.round(video.videoWidth * scale);
+        canvas.height = Math.round(video.videoHeight * scale);
+        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        canvas.toBlob((blob) => {
+            if (!blob) return;
+            capturedBlob = blob;
+            const previewUrl = URL.createObjectURL(blob);
+            capturedImg.onload = () => URL.revokeObjectURL(previewUrl);
+            capturedImg.src = previewUrl;
+            stopStream();
+            video.classList.add('hidden');
+            guideBox.classList.add('hidden');
+            capturedImg.classList.remove('hidden');
+            liveControls.classList.add('hidden');
+            confirmControls.classList.remove('hidden');
+        }, 'image/jpeg', 0.88);
+    });
+    document.getElementById('camera-retake-btn')?.addEventListener('click', startCamera);
+    document.getElementById('camera-use-btn')?.addEventListener('click', () => {
+        if (!capturedBlob) return;
+        const blobToScan = capturedBlob;
+        closeCameraModal();
+        runReceiptOcr(blobToScan, 'camera-receipt.jpg');
+    });
+
+    document.addEventListener('htmx:beforeSwap', closeCameraModal, { once: true });
 
     document.getElementById('expense-form')?.addEventListener('submit', function(e) {
         if (!navigator.onLine) {
