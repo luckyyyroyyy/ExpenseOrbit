@@ -242,6 +242,16 @@ class SavingsGoal(db.Model):
     color = db.Column(db.String(20), default="#10b981")
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), index=True)
 
+class SupportTicket(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    category = db.Column(db.String(60))
+    subject = db.Column(db.String(150))
+    message = db.Column(db.Text)
+    rating = db.Column(db.Integer, default=5)
+    status = db.Column(db.String(30), default='Submitted')
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), index=True)
+
 def _ensure_schema_columns():
     """Safely add newly introduced columns on pre-existing databases."""
     inspector = db.inspect(db.engine)
@@ -282,6 +292,8 @@ def _ensure_schema_columns():
         ('subscription', 'ix_subscription_user_id', 'user_id'),
         ('category', 'ix_category_user_id', 'user_id'),
         ('savings_goal', 'ix_savings_goal_user_id', 'user_id'),
+        ('support_ticket', 'ix_support_ticket_user_id', 'user_id'),
+        ('support_ticket', 'ix_support_ticket_created_at', 'created_at'),
     ]
     idx_changed = False
     for table_name, index_name, col_name in index_specs:
@@ -2580,6 +2592,44 @@ def settings():
         return redirect(url_for('settings'))
         
     return render_template('settings.html', user=user, webhook_token=token, webhook_url=webhook_url)
+
+# ================= HELP & FEEDBACK =================
+@app.route('/help', methods=['GET', 'POST'])
+@limiter.limit("20 per minute", methods=["POST"])
+@login_required
+def help_center():
+    user_id = session['user_id']
+    if request.method == 'POST':
+        category = request.form.get('category', 'Bug / Issue').strip()[:60] or 'Bug / Issue'
+        subject = request.form.get('subject', '').strip()[:150]
+        message = request.form.get('message', '').strip()[:3000]
+        try:
+            rating = int(request.form.get('rating', 5))
+        except (ValueError, TypeError):
+            rating = 5
+        rating = max(1, min(5, rating))
+
+        if not subject or not message:
+            flash("Please provide both a subject and details so we can help.", "warning")
+            return redirect(url_for('help_center'))
+
+        ticket = SupportTicket(
+            category=category,
+            subject=subject,
+            message=message,
+            rating=rating,
+            status='Submitted',
+            user_id=user_id,
+        )
+        db.session.add(ticket)
+        db.session.commit()
+        flash(f"Thanks! Your {rating}-star feedback and support message were submitted.", "success")
+        return redirect(url_for('help_center'))
+
+    tickets = SupportTicket.query.filter_by(user_id=user_id).order_by(
+        SupportTicket.created_at.desc(), SupportTicket.id.desc()
+    ).all()
+    return render_template('help.html', tickets=tickets)
 
 # ================= HEALTH CHECK & ERROR HANDLERS =================
 @app.route('/health')

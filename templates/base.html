@@ -110,7 +110,8 @@
                     { label: 'Savings Goals', url: '{{ url_for("goals") }}' },
                     { label: 'Categories', url: '{{ url_for("view_categories") }}' },
                     { label: 'Analytics & PDF Reports', url: '{{ url_for("report_page") }}' },
-                    { label: 'Settings & Currency', url: '{{ url_for("settings") }}' }
+                    { label: 'Settings & Currency', url: '{{ url_for("settings") }}' },
+                    { label: 'Help, Support & Rating', url: '{{ url_for("help_center") }}' }
                 ],
                 init() {
                     window.addEventListener('eo-install-ready', (e) => {
@@ -535,6 +536,11 @@
 
             <!-- Sidebar Footer: User & Settings -->
             <div class="p-3 border-t space-y-1" style="border-color: var(--border-color);">
+                <a href="{{ url_for('help_center') }}" hx-boost="true"
+                    class="eo-nav-link {% if active_endpoint == 'help_center' %}active{% endif %}">
+                    <i data-lucide="life-buoy" class="w-4 h-4"></i>
+                    <span>Help &amp; Rating</span>
+                </a>
                 <a href="{{ url_for('settings') }}" hx-boost="true"
                     class="eo-nav-link {% if active_endpoint == 'settings' %}active{% endif %}">
                     <i data-lucide="settings" class="w-4 h-4"></i>

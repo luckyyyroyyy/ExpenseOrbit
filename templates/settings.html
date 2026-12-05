@@ -173,6 +173,17 @@
                       :class="soundEnabled ? 'translate-x-5' : 'translate-x-0'"></span>
             </button>
         </div>
+
+        <div class="pt-4 border-t flex items-center justify-between gap-3" style="border-color: var(--border-color);">
+            <div>
+                <p class="text-sm font-bold" style="color: var(--text-primary);">Need Help or Feedback?</p>
+                <p class="text-[11px]" style="color: var(--text-muted);">Report an issue or rate ExpenseOrbit.</p>
+            </div>
+            <a href="{{ url_for('help_center') }}" hx-boost="true" class="eo-btn-secondary !py-2 !px-3 !text-xs shrink-0">
+                <i data-lucide="life-buoy" class="w-3.5 h-3.5 text-indigo-600"></i>
+                <span>Open Help</span>
+            </a>
+        </div>
     </div>
 </div>
 {% endblock %}

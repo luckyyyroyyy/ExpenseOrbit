@@ -1,0 +1,155 @@
+{% extends 'base.html' %}
+{% block title %}Help & Feedback{% endblock %}
+
+{% block content %}
+<div class="mb-6">
+    <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight" style="color: var(--text-primary);">Help &amp; Feedback</h1>
+    <p class="text-sm mt-1" style="color: var(--text-muted);">Report an issue, ask for help, or rate your experience with ExpenseOrbit.</p>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <!-- Left: Issue Report & Star Rating Form -->
+    <div class="lg:col-span-7 eo-card p-6 sm:p-8" x-data="helpFormState()">
+        <div class="flex items-center gap-3 mb-5">
+            <span class="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 flex items-center justify-center shrink-0">
+                <i data-lucide="life-buoy" class="w-5 h-5"></i>
+            </span>
+            <div>
+                <h2 class="text-base font-bold" style="color: var(--text-primary);">Send Issue or Feedback</h2>
+                <p class="text-xs" style="color: var(--text-muted);">Every report is saved directly to your account history.</p>
+            </div>
+        </div>
+
+        <form method="POST" action="{{ url_for('help_center') }}" class="space-y-5">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="rating" :value="rating">
+
+            <!-- Star Rating Picker -->
+            <div class="p-4 rounded-2xl border" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <span class="text-xs font-bold uppercase tracking-wider" style="color: var(--text-secondary);">Rate Your Experience</span>
+                    <span class="text-xs font-bold text-amber-500" x-text="ratingLabel()"></span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <template x-for="star in [1, 2, 3, 4, 5]" :key="star">
+                        <button type="button"
+                                @click="rating = star"
+                                @mouseenter="hoverRating = star"
+                                @mouseleave="hoverRating = 0"
+                                :aria-label="'Rate ' + star + ' stars'"
+                                class="eo-tap p-1.5 rounded-xl transition-transform hover:scale-110 focus:outline-none">
+                            <svg class="w-7 h-7 sm:w-8 sm:h-8 transition-colors"
+                                 :class="(hoverRating || rating) >= star ? 'text-amber-400 fill-amber-400' : 'text-slate-300 dark:text-slate-600'"
+                                 viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
+                                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+                            </svg>
+                        </button>
+                    </template>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label for="help-category" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Topic / Category</label>
+                    <select id="help-category" name="category" class="eo-select">
+                        <option value="Bug / Issue">Bug / Issue</option>
+                        <option value="Receipt OCR">AI Receipt Scanner</option>
+                        <option value="SMS Detector">Live SMS Detector</option>
+                        <option value="Sync & Performance">Sync &amp; Speed</option>
+                        <option value="Feature Request">Feature Request</option>
+                        <option value="Account & Login">Account &amp; Login</option>
+                        <option value="General Rating">General Feedback</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="help-subject" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Subject</label>
+                    <input type="text" id="help-subject" name="subject" required maxlength="150"
+                           placeholder="Short summary of your issue or feedback" class="eo-input">
+                </div>
+            </div>
+
+            <div>
+                <label for="help-message" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Describe What Happened</label>
+                <textarea id="help-message" name="message" rows="4" required maxlength="3000"
+                          placeholder="Tell us the steps, device (Android / iPhone / Desktop), or suggestions..." class="eo-textarea"></textarea>
+            </div>
+
+            <button type="submit" class="eo-btn-primary w-full !py-3">
+                <i data-lucide="send" class="w-4 h-4"></i>
+                <span>Submit Feedback &amp; Rating</span>
+            </button>
+        </form>
+    </div>
+
+    <!-- Right: Quick Help FAQs & Recent Submissions -->
+    <div class="lg:col-span-5 space-y-5">
+        <div class="eo-card p-6 space-y-3">
+            <h2 class="text-base font-bold" style="color: var(--text-primary);">Quick Answers</h2>
+            <div class="space-y-2 text-xs">
+                <details class="p-3 rounded-xl border" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <summary class="font-bold cursor-pointer" style="color: var(--text-primary);">Receipt Scanner tips</summary>
+                    <p class="mt-2 leading-relaxed" style="color: var(--text-muted);">Place the receipt flat in bright light so the store name, date, and Grand Total are sharp inside the viewfinder.</p>
+                </details>
+                <details class="p-3 rounded-xl border" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <summary class="font-bold cursor-pointer" style="color: var(--text-primary);">Offline mode &amp; syncing</summary>
+                    <p class="mt-2 leading-relaxed" style="color: var(--text-muted);">Expenses added offline are saved in IndexedDB and sync automatically when your connection returns.</p>
+                </details>
+                <details class="p-3 rounded-xl border" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <summary class="font-bold cursor-pointer" style="color: var(--text-primary);">Live SMS Detector access</summary>
+                    <p class="mt-2 leading-relaxed" style="color: var(--text-muted);">Install ExpenseOrbit to your Android or iOS home screen and open it from there to toggle the Live SMS Detector.</p>
+                </details>
+            </div>
+        </div>
+
+        <div class="eo-card p-6">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-base font-bold" style="color: var(--text-primary);">Your Submitted Tickets</h2>
+                <span class="text-xs font-mono-num px-2 py-0.5 rounded-full" style="background-color: var(--bg-subtle); color: var(--text-muted);">{{ tickets|length }}</span>
+            </div>
+
+            {% if tickets %}
+            <div class="space-y-3 max-h-80 overflow-y-auto pr-1">
+                {% for t in tickets %}
+                <div class="p-3.5 rounded-xl border space-y-1.5" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <div class="flex items-start justify-between gap-2">
+                        <p class="text-sm font-bold leading-snug" style="color: var(--text-primary);">{{ t.subject }}</p>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 shrink-0">{{ t.status }}</span>
+                    </div>
+                    <div class="flex items-center justify-between text-[11px]" style="color: var(--text-muted);">
+                        <span>{{ t.category }} · {{ t.created_at.strftime('%d %b %Y') }}</span>
+                        <span class="font-bold text-amber-500">{{ '★' * (t.rating or 5) }}{{ '☆' * (5 - (t.rating or 5)) }}</span>
+                    </div>
+                    <p class="text-xs line-clamp-2" style="color: var(--text-secondary);">{{ t.message }}</p>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-xs py-4 text-center" style="color: var(--text-muted);">No issues or ratings submitted yet.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function helpFormState() {
+    return {
+        rating: 5,
+        hoverRating: 0,
+        ratingLabel() {
+            const r = this.hoverRating || this.rating;
+            const labels = {
+                1: '1 / 5 · Needs Work',
+                2: '2 / 5 · Fair',
+                3: '3 / 5 · Good',
+                4: '4 / 5 · Very Good',
+                5: '5 / 5 · Excellent!'
+            };
+            return labels[r] || '5 / 5 · Excellent!';
+        }
+    };
+}
+</script>
+{% endblock %}
