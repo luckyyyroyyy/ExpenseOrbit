@@ -91,7 +91,22 @@ if sys.platform == 'win32':
             pass
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-database_url = os.environ.get("DATABASE_URL", "").strip()
+
+def _extract_service_url(raw_val, schemes):
+    """Strip surrounding quotes or CLI copy-paste prefixes (e.g. psql, redis-cli) from env URLs."""
+    val = (raw_val or "").strip().strip('\'"').strip()
+    if not val:
+        return ""
+    scheme_group = "|".join(re.escape(s) for s in schemes)
+    match = re.search(rf'((?:{scheme_group})://\S+)', val)
+    if match:
+        extracted = match.group(1).rstrip('\'"')
+        if "--tls" in val and extracted.startswith("redis://"):
+            extracted = "rediss://" + extracted[len("redis://"):]
+        return extracted
+    return val
+
+database_url = _extract_service_url(os.environ.get("DATABASE_URL", ""), ("postgresql", "postgres", "sqlite"))
 if database_url.startswith("postgres://"):
     database_url = database_url.replace("postgres://", "postgresql://", 1)
 
@@ -108,15 +123,27 @@ if not db_uri.startswith('sqlite'):
     engine_options['max_overflow'] = 10
 app.config['SQLALCHEMY_ENGINE_OPTIONS'] = engine_options
 
-REDIS_URL = os.environ.get("REDIS_URL", "").strip()
+raw_redis_url = _extract_service_url(os.environ.get("REDIS_URL", ""), ("rediss", "redis", "unix"))
+REDIS_URL = raw_redis_url if raw_redis_url.startswith(("redis://", "rediss://", "unix://")) else ""
+if raw_redis_url and not REDIS_URL:
+    app.logger.warning("Ignoring invalid REDIS_URL scheme (expected redis://, rediss://, or unix://); falling back to SimpleCache.")
+
+app.config['CACHE_DEFAULT_TIMEOUT'] = 300
 if REDIS_URL:
-    app.config['CACHE_TYPE'] = 'RedisCache'
-    app.config['CACHE_REDIS_URL'] = REDIS_URL
+    try:
+        app.config['CACHE_TYPE'] = 'RedisCache'
+        app.config['CACHE_REDIS_URL'] = REDIS_URL
+        cache = Cache(app)
+    except Exception:
+        app.logger.exception("RedisCache initialization failed; falling back to SimpleCache.")
+        REDIS_URL = ""
+        app.config['CACHE_TYPE'] = 'SimpleCache'
+        app.config.pop('CACHE_REDIS_URL', None)
+        cache = Cache(app)
 else:
     app.config['CACHE_TYPE'] = 'SimpleCache'
-app.config['CACHE_DEFAULT_TIMEOUT'] = 300
+    cache = Cache(app)
 
-cache = Cache(app)
 limiter = Limiter(
     key_func=get_remote_address,
     app=app,
