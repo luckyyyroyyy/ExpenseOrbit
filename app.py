@@ -177,28 +177,33 @@ def _ensure_schema_columns():
     inspector = db.inspect(db.engine)
     if 'user' in inspector.get_table_names():
         columns = {col['name'] for col in inspector.get_columns('user')}
+        user_table = db.engine.dialect.identifier_preparer.quote('user')
         changed = False
         if 'currency' not in columns:
-            db.session.execute(db.text("ALTER TABLE user ADD COLUMN currency VARCHAR(10) DEFAULT 'INR'"))
+            db.session.execute(db.text(f"ALTER TABLE {user_table} ADD COLUMN currency VARCHAR(10) DEFAULT 'INR'"))
             changed = True
         if 'sms_detector_enabled' not in columns:
-            db.session.execute(db.text("ALTER TABLE user ADD COLUMN sms_detector_enabled BOOLEAN DEFAULT 0"))
+            db.session.execute(db.text(f"ALTER TABLE {user_table} ADD COLUMN sms_detector_enabled BOOLEAN DEFAULT FALSE"))
             changed = True
         if 'sms_webhook_token' not in columns:
-            db.session.execute(db.text("ALTER TABLE user ADD COLUMN sms_webhook_token VARCHAR(64)"))
+            db.session.execute(db.text(f"ALTER TABLE {user_table} ADD COLUMN sms_webhook_token VARCHAR(64)"))
             changed = True
         if 'oauth_provider' not in columns:
-            db.session.execute(db.text("ALTER TABLE user ADD COLUMN oauth_provider VARCHAR(32) DEFAULT 'local'"))
+            db.session.execute(db.text(f"ALTER TABLE {user_table} ADD COLUMN oauth_provider VARCHAR(32) DEFAULT 'local'"))
             changed = True
         if 'oauth_sub' not in columns:
-            db.session.execute(db.text("ALTER TABLE user ADD COLUMN oauth_sub VARCHAR(200)"))
+            db.session.execute(db.text(f"ALTER TABLE {user_table} ADD COLUMN oauth_sub VARCHAR(200)"))
             changed = True
         if changed:
             db.session.commit()
 
 with app.app_context():
-    db.create_all()
-    _ensure_schema_columns()
+    try:
+        db.create_all()
+        _ensure_schema_columns()
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Startup schema initialization warning")
 
 def get_user_currency():
     code = session.get('user_currency')
