@@ -34,45 +34,193 @@
         })();
     </script>
 
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Precompiled Tailwind CSS & Design System Tokens -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='tailwind.min.css') }}?v=1">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=4.3">
+
+    <!-- HTMX, Alpine.js, Lucide Icons, Offline Sync (deferred, loaded once across boosted navigations) -->
+    <script defer src="https://unpkg.com/htmx.org@2.0.4"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+    <script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+    <script defer src="{{ url_for('static', filename='offline.js') }}"></script>
     <script>
-        tailwind.config = {
-            darkMode: ['selector', '[data-theme="dark"]'],
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
-                        mono: ['"JetBrains Mono"', 'monospace'],
-                    },
-                    colors: {
-                        brand: {
-                            50: '#eef2ff',
-                            100: '#e0e7ff',
-                            500: '#6366f1',
-                            600: '#4f46e5',
-                            700: '#4338ca',
+        window.eoDeferredInstallPrompt = null;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            const ua = navigator.userAgent || '';
+            const isMobileOS = /Android|iPhone|iPad|iPod/i.test(ua);
+            e.preventDefault();
+            window.eoDeferredInstallPrompt = e;
+            window.dispatchEvent(new CustomEvent('eo-install-ready', { detail: { canInstall: isMobileOS } }));
+        });
+
+        window.eoLoadApexCharts = function () {
+            if (window.ApexCharts) return Promise.resolve(window.ApexCharts);
+            if (!window._eoApexPromise) {
+                window._eoApexPromise = new Promise((resolve, reject) => {
+                    const s = document.createElement('script');
+                    s.src = 'https://cdn.jsdelivr.net/npm/apexcharts@4.1.0/dist/apexcharts.min.js';
+                    s.async = true;
+                    s.onload = () => resolve(window.ApexCharts);
+                    s.onerror = reject;
+                    document.head.appendChild(s);
+                });
+            }
+            return window._eoApexPromise;
+        };
+
+        window.eoIsInstalledMobileApp = function () {
+            const ua = navigator.userAgent || '';
+            const isMobileOS = /Android|iPhone|iPad|iPod/i.test(ua)
+                || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+            const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+                || window.navigator.standalone === true
+                || document.referrer.startsWith('android-app://');
+            const isNativeWrapper = Boolean(
+                window.Capacitor?.isNativePlatform?.()
+                || window.ReactNativeWebView
+                || window.AndroidBridge
+            );
+            return isMobileOS && (isStandalone || isNativeWrapper);
+        };
+
+        function appShell() {
+            return {
+                mobileSidebar: false,
+                actionSheet: false,
+                paletteOpen: false,
+                installAppModalOpen: false,
+                canPromptInstall: Boolean(window.eoDeferredInstallPrompt),
+                paletteQuery: '',
+                quickLoading: false,
+                quickMessage: '',
+                quickError: false,
+                darkMode: document.documentElement.getAttribute('data-theme') === 'dark',
+                navItems: [
+                    { label: 'Dashboard Overview', url: '{{ url_for("index") }}' },
+                    { label: 'All Transactions', url: '{{ url_for("transactions") }}' },
+                    { label: 'Add Expense / AI Receipt Scan', url: '{{ url_for("add_expense") }}' },
+                    { label: 'Log Income', url: '{{ url_for("add_income") }}' },
+                    { label: 'SMS Smart Import', url: '{{ url_for("add_auto_expense") }}' },
+                    { label: 'Live SMS Detector (Debits & Credits)', url: '{{ url_for("sms_detector") }}' },
+                    { label: 'Monthly Budgets', url: '{{ url_for("set_budget") }}' },
+                    { label: 'Recurring Subscriptions', url: '{{ url_for("subscriptions") }}' },
+                    { label: 'Savings Goals', url: '{{ url_for("goals") }}' },
+                    { label: 'Categories', url: '{{ url_for("view_categories") }}' },
+                    { label: 'Analytics & PDF Reports', url: '{{ url_for("report_page") }}' },
+                    { label: 'Settings & Currency', url: '{{ url_for("settings") }}' }
+                ],
+                init() {
+                    window.addEventListener('eo-install-ready', (e) => {
+                        this.canPromptInstall = Boolean(e.detail?.canInstall);
+                    });
+                },
+                async triggerPwaInstall() {
+                    if (!window.eoDeferredInstallPrompt) return;
+                    window.eoDeferredInstallPrompt.prompt();
+                    await window.eoDeferredInstallPrompt.userChoice;
+                    window.eoDeferredInstallPrompt = null;
+                    this.canPromptInstall = false;
+                },
+                toggleTheme() {
+                    this.darkMode = !this.darkMode;
+                    const theme = this.darkMode ? 'dark' : 'light';
+                    document.documentElement.setAttribute('data-theme', theme);
+                    localStorage.setItem('eo_theme', theme);
+                    window.dispatchEvent(new CustomEvent('eo-theme-changed', { detail: { theme } }));
+                },
+                openPalette() {
+                    this.paletteOpen = true;
+                    this.quickMessage = '';
+                    this.quickError = false;
+                    this.$nextTick(() => this.$refs.paletteInput?.focus());
+                },
+                filteredNav() {
+                    const q = this.paletteQuery.trim().toLowerCase();
+                    if (!q || /\d/.test(q)) return this.navItems;
+                    return this.navItems.filter(i => i.label.toLowerCase().includes(q));
+                },
+                async submitQuickCommand() {
+                    const text = this.paletteQuery.trim();
+                    if (!text) return;
+
+                    if (!/\d/.test(text)) {
+                        const matches = this.filteredNav();
+                        if (matches.length > 0) {
+                            this.paletteOpen = false;
+                            window.location.href = matches[0].url;
+                            return;
                         }
                     }
+
+                    this.quickLoading = true;
+                    this.quickMessage = '';
+                    this.quickError = false;
+                    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+                    try {
+                        const res = await fetch('/api/quick_add', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+                            body: JSON.stringify({ text })
+                        });
+                        const data = await res.json();
+                        if (res.ok && data.success) {
+                            this.quickMessage = data.message;
+                            this.paletteQuery = '';
+                            setTimeout(() => window.location.reload(), 650);
+                        } else {
+                            this.quickError = true;
+                            this.quickMessage = data.message || 'Could not parse command.';
+                        }
+                    } catch (e) {
+                        this.quickError = true;
+                        this.quickMessage = 'Network error while saving.';
+                    } finally {
+                        this.quickLoading = false;
+                    }
                 }
+            };
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            if (window.lucide) lucide.createIcons();
+        });
+        document.addEventListener('htmx:beforeRequest', (evt) => {
+            if (!evt.detail?.boosted) return;
+            window.dispatchEvent(new CustomEvent('eo-close-drawers'));
+            const bar = document.getElementById('eo-nav-progress');
+            if (bar) {
+                bar.classList.remove('is-done');
+                bar.classList.add('is-loading');
             }
+        });
+        document.addEventListener('htmx:afterSwap', () => {
+            if (window.lucide) lucide.createIcons();
+        });
+        document.addEventListener('htmx:afterSettle', () => {
+            const bar = document.getElementById('eo-nav-progress');
+            if (bar && bar.classList.contains('is-loading')) {
+                bar.classList.remove('is-loading');
+                bar.classList.add('is-done');
+                setTimeout(() => bar.classList.remove('is-done'), 260);
+            }
+        });
+
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').catch(err => console.log('SW failed:', err));
+            });
         }
     </script>
-
-    <!-- Design System Tokens -->
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=4.2">
-
-    <!-- HTMX, Alpine.js, ApexCharts, Lucide Icons -->
-    <script src="https://unpkg.com/htmx.org@2.0.4"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/apexcharts@4.1.0/dist/apexcharts.min.js"></script>
-    <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
 </head>
 
 <body class="antialiased selection:bg-indigo-100 selection:text-indigo-900" x-data="appShell()"
-    @eo-require-app.window="installAppModalOpen = true" @keydown.window.ctrl.k.prevent="openPalette()"
+    @eo-require-app.window="installAppModalOpen = true"
+    @eo-close-drawers.window="mobileSidebar = false; actionSheet = false; paletteOpen = false"
+    @keydown.window.ctrl.k.prevent="openPalette()"
     @keydown.window.meta.k.prevent="openPalette()"
     @keydown.window.escape="paletteOpen = false; mobileSidebar = false; actionSheet = false; installAppModalOpen = false">
+    <div id="eo-nav-progress" aria-hidden="true"></div>
 
     <!-- Offline Banner -->
     <div id="offline-banner"
@@ -93,7 +241,7 @@
             <!-- Brand Header -->
             <div class="h-16 px-5 flex items-center justify-between border-b"
                 style="border-color: var(--border-color);">
-                <a href="{{ url_for('index') }}" class="flex items-center gap-2.5 no-underline">
+                <a href="{{ url_for('index') }}" hx-boost="true" class="flex items-center gap-2.5 no-underline">
                     <img src="{{ url_for('static', filename='logo.png') }}?v=4" alt="ExpenseOrbit"
                         class="w-10 h-10 rounded-xl object-cover ring-1 ring-indigo-500/20">
                     <div>
@@ -111,14 +259,14 @@
 
             <!-- Primary Quick Action -->
             <div class="p-4">
-                <a href="{{ url_for('add_expense') }}" class="eo-btn-primary w-full">
+                <a href="{{ url_for('add_expense') }}" hx-boost="true" class="eo-btn-primary w-full">
                     <i data-lucide="plus" class="w-4 h-4"></i>
                     <span>New Expense</span>
                 </a>
             </div>
 
             <!-- Grouped Nav Links -->
-            <nav class="flex-1 px-3 pb-4 space-y-5 overflow-y-auto">
+            <nav hx-boost="true" class="flex-1 px-3 pb-4 space-y-5 overflow-y-auto">
                 <div>
                     <p class="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider"
                         style="color: var(--text-muted);">Overview</p>
@@ -198,7 +346,7 @@
 
             <!-- Sidebar Footer: User & Settings -->
             <div class="p-3 border-t space-y-1" style="border-color: var(--border-color);">
-                <a href="{{ url_for('settings') }}"
+                <a href="{{ url_for('settings') }}" hx-boost="true"
                     class="eo-nav-link {% if active_endpoint == 'settings' %}active{% endif %}">
                     <i data-lucide="settings" class="w-4 h-4"></i>
                     <span>Settings</span>
@@ -217,7 +365,7 @@
         <div class="flex-1 flex flex-col min-w-0">
             <!-- Top Utility Header -->
             <header
-                class="sticky top-0 z-30 h-14 sm:h-16 px-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2 border-b backdrop-blur-md"
+                class="sticky top-0 z-30 eo-sticky-gpu h-14 sm:h-16 px-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2 border-b backdrop-blur-md"
                 style="background-color: var(--bg-glass); border-color: var(--border-color);">
                 <div class="flex items-center gap-2.5 min-w-0">
                     <button @click="mobileSidebar = true"
@@ -227,7 +375,7 @@
                     </button>
 
                     <!-- Mobile Brand Title -->
-                    <a href="{{ url_for('index') }}" class="lg:hidden flex items-center gap-2 no-underline min-w-0">
+                    <a href="{{ url_for('index') }}" hx-boost="true" class="lg:hidden flex items-center gap-2 no-underline min-w-0">
                         <img src="{{ url_for('static', filename='logo.png') }}?v=4" alt="ExpenseOrbit"
                             class="w-9 h-9 rounded-lg object-cover shrink-0">
                         <span class="font-bold text-sm tracking-tight truncate"
@@ -254,7 +402,7 @@
                         <span>Quick</span>
                     </button>
 
-                    <a href="{{ url_for('add_income') }}"
+                    <a href="{{ url_for('add_income') }}" hx-boost="true"
                         class="hidden md:inline-flex eo-btn-secondary !py-1.5 !px-3 !text-xs">
                         <i data-lucide="plus-circle" class="w-3.5 h-3.5 text-emerald-600"></i>
                         <span>Income</span>
@@ -269,7 +417,7 @@
                     </button>
 
                     <!-- User Chip -->
-                    <a href="{{ url_for('settings') }}"
+                    <a href="{{ url_for('settings') }}" hx-boost="true"
                         class="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full border no-underline transition-colors"
                         style="background-color: var(--bg-surface); border-color: var(--border-color);">
                         <span
@@ -311,7 +459,7 @@
     </div>
 
     <!-- Mobile Bottom Navigation (Safe-Area Aware) -->
-    <nav class="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t grid grid-cols-5 items-center px-1 pt-1.5 pb-safe backdrop-blur-md"
+    <nav hx-boost="true" class="lg:hidden eo-sticky-gpu fixed bottom-0 inset-x-0 z-30 border-t grid grid-cols-5 items-center px-1 pt-1.5 pb-safe backdrop-blur-md"
         style="background-color: var(--bg-glass); border-color: var(--border-color);">
         <a href="{{ url_for('index') }}"
             class="eo-tap flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium no-underline {% if active_endpoint == 'index' %}text-indigo-600 font-bold{% else %}text-slate-500{% endif %}">
@@ -358,7 +506,7 @@
                 </button>
             </div>
 
-            <div class="grid grid-cols-2 gap-3">
+            <div hx-boost="true" class="grid grid-cols-2 gap-3">
                 <a href="{{ url_for('add_expense') }}"
                     class="eo-tap p-4 rounded-2xl border flex items-center gap-3 no-underline"
                     style="background-color: var(--bg-canvas); border-color: var(--border-color);">
@@ -412,7 +560,7 @@
                 </a>
             </div>
 
-            <div class="grid grid-cols-2 gap-2 pt-1">
+            <div hx-boost="true" class="grid grid-cols-2 gap-2 pt-1">
                 <a href="{{ url_for('set_budget') }}" class="eo-btn-secondary !text-xs">Budgets</a>
                 <a href="{{ url_for('subscriptions') }}" class="eo-btn-secondary !text-xs">Subscriptions</a>
             </div>
@@ -526,142 +674,6 @@
         </div>
     </div>
 
-    <!-- Global App Shell Scripts -->
-    <script>
-        window.eoDeferredInstallPrompt = null;
-
-        window.eoIsInstalledMobileApp = function () {
-            const ua = navigator.userAgent || '';
-            const isMobileOS = /Android|iPhone|iPad|iPod/i.test(ua)
-                || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-            const isStandalone = window.matchMedia('(display-mode: standalone)').matches
-                || window.navigator.standalone === true
-                || document.referrer.startsWith('android-app://');
-            const isNativeWrapper = Boolean(
-                window.Capacitor?.isNativePlatform?.()
-                || window.ReactNativeWebView
-                || window.AndroidBridge
-            );
-            return isMobileOS && (isStandalone || isNativeWrapper);
-        };
-
-        function appShell() {
-            return {
-                mobileSidebar: false,
-                actionSheet: false,
-                paletteOpen: false,
-                installAppModalOpen: false,
-                canPromptInstall: false,
-                init() {
-                    window.addEventListener('beforeinstallprompt', (e) => {
-                        const ua = navigator.userAgent || '';
-                        const isMobileOS = /Android|iPhone|iPad|iPod/i.test(ua);
-                        e.preventDefault();
-                        window.eoDeferredInstallPrompt = e;
-                        this.canPromptInstall = isMobileOS;
-                    });
-                },
-                async triggerPwaInstall() {
-                    if (!window.eoDeferredInstallPrompt) return;
-                    window.eoDeferredInstallPrompt.prompt();
-                    await window.eoDeferredInstallPrompt.userChoice;
-                    window.eoDeferredInstallPrompt = null;
-                    this.canPromptInstall = false;
-                },
-                paletteQuery: '',
-                quickLoading: false,
-                quickMessage: '',
-                quickError: false,
-                darkMode: document.documentElement.getAttribute('data-theme') === 'dark',
-                navItems: [
-                    { label: 'Dashboard Overview', url: '{{ url_for("index") }}' },
-                    { label: 'All Transactions', url: '{{ url_for("transactions") }}' },
-                    { label: 'Add Expense / AI Receipt Scan', url: '{{ url_for("add_expense") }}' },
-                    { label: 'Log Income', url: '{{ url_for("add_income") }}' },
-                    { label: 'SMS Smart Import', url: '{{ url_for("add_auto_expense") }}' },
-                    { label: 'Live SMS Detector (Debits & Credits)', url: '{{ url_for("sms_detector") }}' },
-                    { label: 'Monthly Budgets', url: '{{ url_for("set_budget") }}' },
-                    { label: 'Recurring Subscriptions', url: '{{ url_for("subscriptions") }}' },
-                    { label: 'Savings Goals', url: '{{ url_for("goals") }}' },
-                    { label: 'Categories', url: '{{ url_for("view_categories") }}' },
-                    { label: 'Analytics & PDF Reports', url: '{{ url_for("report_page") }}' },
-                    { label: 'Settings & Currency', url: '{{ url_for("settings") }}' }
-                ],
-                toggleTheme() {
-                    this.darkMode = !this.darkMode;
-                    const theme = this.darkMode ? 'dark' : 'light';
-                    document.documentElement.setAttribute('data-theme', theme);
-                    localStorage.setItem('eo_theme', theme);
-                    window.dispatchEvent(new CustomEvent('eo-theme-changed', { detail: { theme } }));
-                },
-                openPalette() {
-                    this.paletteOpen = true;
-                    this.quickMessage = '';
-                    this.quickError = false;
-                    this.$nextTick(() => this.$refs.paletteInput?.focus());
-                },
-                filteredNav() {
-                    const q = this.paletteQuery.trim().toLowerCase();
-                    if (!q || /\d/.test(q)) return this.navItems;
-                    return this.navItems.filter(i => i.label.toLowerCase().includes(q));
-                },
-                async submitQuickCommand() {
-                    const text = this.paletteQuery.trim();
-                    if (!text) return;
-
-                    // If no digit, treat as navigation jump if there's a match
-                    if (!/\d/.test(text)) {
-                        const matches = this.filteredNav();
-                        if (matches.length > 0) {
-                            window.location.href = matches[0].url;
-                            return;
-                        }
-                    }
-
-                    this.quickLoading = true;
-                    this.quickMessage = '';
-                    this.quickError = false;
-                    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-
-                    try {
-                        const res = await fetch('/api/quick_add', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
-                            body: JSON.stringify({ text })
-                        });
-                        const data = await res.json();
-                        if (res.ok && data.success) {
-                            this.quickMessage = data.message;
-                            this.paletteQuery = '';
-                            setTimeout(() => window.location.reload(), 650);
-                        } else {
-                            this.quickError = true;
-                            this.quickMessage = data.message || 'Could not parse command.';
-                        }
-                    } catch (e) {
-                        this.quickError = true;
-                        this.quickMessage = 'Network error while saving.';
-                    } finally {
-                        this.quickLoading = false;
-                    }
-                }
-            };
-        }
-
-        document.addEventListener('DOMContentLoaded', () => {
-            if (window.lucide) lucide.createIcons();
-        });
-        document.body.addEventListener('htmx:afterSwap', () => {
-            if (window.lucide) lucide.createIcons();
-        });
-
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/sw.js').catch(err => console.log('SW failed:', err));
-            });
-        }
-    </script>
-    <script src="{{ url_for('static', filename='offline.js') }}"></script>
     {% block scripts %}{% endblock %}
 </body>
 

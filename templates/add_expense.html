@@ -93,13 +93,14 @@
 
 {% block scripts %}
 <script>
+(function() {
     // Default date to today if empty
     const dateInput = document.getElementById('date');
     if (dateInput && !dateInput.value) {
         dateInput.value = new Date().toISOString().split('T')[0];
     }
 
-    document.getElementById('receipt-upload').addEventListener('change', function(e) {
+    document.getElementById('receipt-upload')?.addEventListener('change', function(e) {
         if (e.target.files.length === 0) return;
 
         const file = e.target.files[0];
@@ -155,7 +156,7 @@
         });
     });
 
-    document.getElementById('expense-form').addEventListener('submit', function(e) {
+    document.getElementById('expense-form')?.addEventListener('submit', function(e) {
         if (!navigator.onLine) {
             e.preventDefault();
             const expenseData = {
@@ -173,5 +174,6 @@
             }
         }
     });
+})();
 </script>
 {% endblock %}

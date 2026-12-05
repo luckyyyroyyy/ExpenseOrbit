@@ -66,15 +66,21 @@
     let lineChart = null;
 
     function renderReportCharts() {
+        if (!window.ApexCharts) return;
+        const barEl = document.querySelector('#eo-report-bar');
+        const lineEl = document.querySelector('#eo-report-line');
+        if (!barEl || !lineEl) return;
+
         const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
         const textColor = isDark ? '#94a3b8' : '#64748b';
         const gridColor = isDark ? '#1f2937' : '#e2e8f0';
+        const chartAnim = { enabled: window.innerWidth >= 640, speed: 240 };
 
         if (barChart) barChart.destroy();
         if (lineChart) lineChart.destroy();
 
-        barChart = new ApexCharts(document.querySelector('#eo-report-bar'), {
-            chart: { type: 'bar', height: 285, toolbar: { show: false }, fontFamily: 'Plus Jakarta Sans, sans-serif', background: 'transparent' },
+        barChart = new ApexCharts(barEl, {
+            chart: { type: 'bar', height: 285, toolbar: { show: false }, animations: chartAnim, fontFamily: 'Plus Jakarta Sans, sans-serif', background: 'transparent' },
             theme: { mode: isDark ? 'dark' : 'light' },
             series: [
                 { name: 'Income', data: incomeData },
@@ -91,8 +97,8 @@
         });
         barChart.render();
 
-        lineChart = new ApexCharts(document.querySelector('#eo-report-line'), {
-            chart: { type: 'area', height: 285, toolbar: { show: false }, fontFamily: 'Plus Jakarta Sans, sans-serif', background: 'transparent' },
+        lineChart = new ApexCharts(lineEl, {
+            chart: { type: 'area', height: 285, toolbar: { show: false }, animations: chartAnim, fontFamily: 'Plus Jakarta Sans, sans-serif', background: 'transparent' },
             theme: { mode: isDark ? 'dark' : 'light' },
             series: [{ name: 'Net Savings', data: savingsData }],
             colors: ['#4f46e5'],
@@ -107,8 +113,13 @@
         lineChart.render();
     }
 
-    renderReportCharts();
+    (window.eoLoadApexCharts ? window.eoLoadApexCharts() : Promise.resolve()).then(renderReportCharts);
     window.addEventListener('eo-theme-changed', renderReportCharts);
+    document.addEventListener('htmx:beforeSwap', () => {
+        window.removeEventListener('eo-theme-changed', renderReportCharts);
+        if (barChart) { barChart.destroy(); barChart = null; }
+        if (lineChart) { lineChart.destroy(); lineChart = null; }
+    }, { once: true });
 })();
 </script>
 {% endblock %}

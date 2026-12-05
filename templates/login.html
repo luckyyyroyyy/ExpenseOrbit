@@ -18,28 +18,15 @@
             document.documentElement.setAttribute('data-theme', saved === 'dark' ? 'dark' : 'light');
         })();
     </script>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            darkMode: ['selector', '[data-theme="dark"]'],
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
-                        mono: ['"JetBrains Mono"', 'monospace'],
-                    }
-                }
-            }
-        }
-    </script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=4.2">
+    <link rel="stylesheet" href="{{ url_for('static', filename='tailwind.min.css') }}?v=1">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=4.3">
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
-    <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+    <script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
 </head>
 
 <body class="eo-bg-grid min-h-screen flex flex-col relative overflow-x-hidden" x-data="authShowcase()">
-    <!-- Soft Daylight Ambient Glows -->
-    <div class="fixed inset-0 -z-10 pointer-events-none overflow-hidden">
+    <!-- Soft Daylight Ambient Glows (desktop/tablet only for mobile GPU smoothness) -->
+    <div class="hidden sm:block fixed inset-0 -z-10 pointer-events-none overflow-hidden">
         <div class="absolute -top-28 -left-20 w-[440px] h-[440px] rounded-full bg-indigo-500/10 blur-3xl"></div>
         <div class="absolute bottom-0 right-0 w-[460px] h-[460px] rounded-full bg-emerald-500/10 blur-3xl"></div>
     </div>

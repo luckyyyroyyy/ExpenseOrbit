@@ -323,6 +323,8 @@ def invalidate_user_cache(user_id):
 
 # ================= SEED DEFAULTS =================
 def seed_default_categories(user_id):
+    if session.get('categories_seeded_for') == user_id:
+        return
     if Category.query.filter_by(user_id=user_id).count() == 0:
         default_expenses = [
             ("Food", "fa-utensils", "#f59e0b"),
@@ -346,6 +348,7 @@ def seed_default_categories(user_id):
             db.session.add(Category(name=name, type="Income", icon=icon, color=color, user_id=user_id))
             
         db.session.commit()
+    session['categories_seeded_for'] = user_id
 
 # ================= DATE PARSER =================
 def parse_date(date_str):
@@ -779,19 +782,17 @@ def index():
         prev_month = month - 1
         prev_year = year
 
-    prev_expenses = Expense.query.filter(
+    prev_total_expense = db.session.query(db.func.sum(Expense.amount)).filter(
         Expense.user_id == user_id,
         db.extract('year', Expense.expense_date) == prev_year,
         db.extract('month', Expense.expense_date) == prev_month
-    ).all()
-    prev_total_expense = sum(e.amount for e in prev_expenses)
+    ).scalar() or 0
 
-    prev_incomes = Income.query.filter(
+    prev_total_income = db.session.query(db.func.sum(Income.amount)).filter(
         Income.user_id == user_id,
         db.extract('year', Income.income_date) == prev_year,
         db.extract('month', Income.income_date) == prev_month
-    ).all()
-    prev_total_income = sum(i.amount for i in prev_incomes)
+    ).scalar() or 0
 
     expense_delta_pct = round(((total_expense - prev_total_expense) / prev_total_expense) * 100, 1) if prev_total_expense > 0 else None
     income_delta_pct = round(((total_income - prev_total_income) / prev_total_income) * 100, 1) if prev_total_income > 0 else None
@@ -866,16 +867,15 @@ def index():
     pie_labels = list(category_totals.keys()) if category_totals else ['No Expenses']
     pie_values = list(category_totals.values()) if category_totals else [1]
     # ================= GAMIFICATION (STREAKS & BADGES) =================
-    all_user_expenses = Expense.query.filter_by(user_id=user_id).all()
-    unique_dates = sorted(list(set([e.expense_date for e in all_user_expenses])), reverse=True)
+    date_rows = db.session.query(Expense.expense_date).filter(
+        Expense.user_id == user_id,
+        Expense.expense_date.isnot(None)
+    ).distinct().order_by(Expense.expense_date.desc()).all()
+    unique_dates = [d[0].date() if hasattr(d[0], 'date') else d[0] for d in date_rows]
     
     streak = 0
     if unique_dates:
         most_recent = unique_dates[0]
-        # Check if most_recent is a datetime object, convert to date
-        if hasattr(most_recent, 'date'):
-            most_recent = most_recent.date()
-            unique_dates = [d.date() if hasattr(d, 'date') else d for d in unique_dates]
             
         if most_recent == today.date() or most_recent == (today.date() - timedelta(days=1)):
             streak = 1

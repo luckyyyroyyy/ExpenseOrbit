@@ -68,7 +68,9 @@
 
 {% block scripts %}
 <script>
+(function() {
     const d = document.getElementById('date');
     if (d && !d.value) d.value = new Date().toISOString().split('T')[0];
+})();
 </script>
 {% endblock %}

@@ -1,19 +1,25 @@
-const CACHE_NAME = 'expenseorbit-v8';
+const CACHE_NAME = 'expenseorbit-v9';
 const ASSETS_TO_CACHE = [
-  '/static/style.css?v=4.2',
+  '/static/tailwind.min.css?v=1',
+  '/static/style.css?v=4.3',
   '/static/offline.js',
   '/static/manifest.json',
   '/static/logo.png?v=4',
   '/static/favicon.png?v=4'
 ];
 
+const IMMUTABLE_CDN_HOSTS = [
+  'unpkg.com',
+  'cdn.jsdelivr.net',
+  'fonts.googleapis.com',
+  'fonts.gstatic.com'
+];
+
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => {
-        return cache.addAll(ASSETS_TO_CACHE).catch(err => console.log('Cache addAll error', err));
-      })
+      .then((cache) => cache.addAll(ASSETS_TO_CACHE).catch(err => console.log('Cache addAll error', err)))
   );
 });
 
@@ -57,13 +63,42 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache First for same-origin static assets
   const requestUrl = new URL(event.request.url);
+
+  // Stale-While-Revalidate for same-origin static assets (instant load + background refresh)
   if (requestUrl.origin === self.location.origin && requestUrl.pathname.startsWith('/static/')) {
     event.respondWith(
-      caches.match(event.request).then((response) => {
-        return response || fetch(event.request);
-      })
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(event.request).then((cached) => {
+          const networkFetch = fetch(event.request)
+            .then((networkResp) => {
+              if (networkResp && networkResp.ok) {
+                cache.put(event.request, networkResp.clone());
+              }
+              return networkResp;
+            })
+            .catch(() => cached);
+          return cached || networkFetch;
+        })
+      )
+    );
+    return;
+  }
+
+  // Cache-First for pinned CDN scripts and Google Fonts
+  if (IMMUTABLE_CDN_HOSTS.includes(requestUrl.hostname)) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(event.request).then((cached) => {
+          if (cached) return cached;
+          return fetch(event.request).then((networkResp) => {
+            if (networkResp && (networkResp.ok || networkResp.type === 'opaque')) {
+              cache.put(event.request, networkResp.clone());
+            }
+            return networkResp;
+          });
+        })
+      )
     );
   }
 });

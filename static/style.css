@@ -71,6 +71,11 @@ html {
     -moz-osx-font-smoothing: grayscale;
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+}
+
+a, button, input, select, textarea {
+    touch-action: manipulation;
 }
 
 body {
@@ -79,6 +84,48 @@ body {
     transition: background-color 0.2s ease, color 0.2s ease;
     min-height: 100vh;
     overflow-x: hidden;
+    overscroll-behavior-y: contain;
+}
+
+/* Top smooth navigation progress bar for HTMX boosted transitions */
+#eo-nav-progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 2.5px;
+    width: 0%;
+    z-index: 9999;
+    background: linear-gradient(90deg, #4f46e5, #10b981);
+    opacity: 0;
+    pointer-events: none;
+    transition: width 0.22s ease-out, opacity 0.18s ease;
+}
+#eo-nav-progress.is-loading {
+    opacity: 1;
+    width: 78%;
+}
+#eo-nav-progress.is-done {
+    opacity: 1;
+    width: 100%;
+    transition: width 0.12s ease-out, opacity 0.2s ease 0.1s;
+}
+
+/* Mobile GPU performance: eliminate per-frame backdrop-filter compositing cost during scroll */
+@media (max-width: 1023px) {
+    :root {
+        --bg-glass: rgba(255, 255, 255, 0.97);
+    }
+    [data-theme="dark"] {
+        --bg-glass: rgba(17, 24, 39, 0.97);
+    }
+    .backdrop-blur-md {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+    .eo-sticky-gpu {
+        transform: translateZ(0);
+        will-change: transform;
+    }
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -135,9 +182,11 @@ body {
     transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 
-.eo-card-hover:hover {
-    border-color: var(--border-strong);
-    box-shadow: var(--shadow-md);
+@media (hover: hover) {
+    .eo-card-hover:hover {
+        border-color: var(--border-strong);
+        box-shadow: var(--shadow-md);
+    }
 }
 
 /* Form Controls */
@@ -188,10 +237,15 @@ body {
     text-decoration: none;
 }
 
-.eo-btn-primary:hover {
-    background-color: var(--brand-primary-hover);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(79, 70, 229, 0.28);
+@media (hover: hover) {
+    .eo-btn-primary:hover {
+        background-color: var(--brand-primary-hover);
+        transform: translateY(-1px);
+        box-shadow: 0 4px 12px rgba(79, 70, 229, 0.28);
+    }
+}
+.eo-btn-primary:active {
+    transform: scale(0.98);
 }
 
 .eo-btn-secondary {

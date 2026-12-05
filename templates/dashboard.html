@@ -436,10 +436,13 @@
     }
 
     function renderCharts() {
+        if (!window.ApexCharts) return;
         const pal = getChartPalette();
 
         if (forecastChart) forecastChart.destroy();
         if (donutChart) donutChart.destroy();
+
+        const chartAnim = { enabled: window.innerWidth >= 640, speed: 240 };
 
         const forecastEl = document.querySelector('#eo-forecast-chart');
         if (forecastEl) {
@@ -448,6 +451,7 @@
                     type: 'area',
                     height: 280,
                     toolbar: { show: false },
+                    animations: chartAnim,
                     fontFamily: 'Plus Jakarta Sans, sans-serif',
                     background: 'transparent'
                 },
@@ -496,6 +500,7 @@
                 chart: {
                     type: 'donut',
                     height: 270,
+                    animations: chartAnim,
                     fontFamily: 'Plus Jakarta Sans, sans-serif',
                     background: 'transparent'
                 },
@@ -532,8 +537,13 @@
         }
     }
 
-    renderCharts();
+    (window.eoLoadApexCharts ? window.eoLoadApexCharts() : Promise.resolve()).then(renderCharts);
     window.addEventListener('eo-theme-changed', renderCharts);
+    document.addEventListener('htmx:beforeSwap', () => {
+        window.removeEventListener('eo-theme-changed', renderCharts);
+        if (forecastChart) { forecastChart.destroy(); forecastChart = null; }
+        if (donutChart) { donutChart.destroy(); donutChart = null; }
+    }, { once: true });
 })();
 </script>
 {% endblock %}
