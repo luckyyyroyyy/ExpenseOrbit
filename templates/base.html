@@ -197,6 +197,12 @@
             };
         }
 
+        const EO_NOTIF_SOUND_URL = "{{ url_for('static', filename='audio/Pew pew.mp3') }}";
+        window._eoNotifAudio = typeof Audio !== 'undefined' ? new Audio(EO_NOTIF_SOUND_URL) : null;
+        if (window._eoNotifAudio) {
+            window._eoNotifAudio.preload = 'auto';
+            window._eoNotifAudio.volume = 0.7;
+        }
         window._eoAudioCtx = null;
         window._eoGetAudioCtx = function () {
             const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -207,6 +213,9 @@
         ['pointerdown', 'keydown'].forEach((ev) => {
             window.addEventListener(ev, () => {
                 try {
+                    if (window._eoNotifAudio && window._eoNotifAudio.readyState === 0) {
+                        window._eoNotifAudio.load();
+                    }
                     const ctx = window._eoGetAudioCtx();
                     if (ctx && ctx.state === 'suspended') ctx.resume();
                 } catch (_) {}
@@ -215,6 +224,18 @@
 
         window.eoPlaySound = function (category) {
             if (localStorage.getItem('eo_sound') === 'off') return;
+            try {
+                if (window._eoNotifAudio) {
+                    const snd = window._eoNotifAudio.paused ? window._eoNotifAudio : window._eoNotifAudio.cloneNode();
+                    snd.volume = 0.7;
+                    snd.currentTime = 0;
+                    const p = snd.play();
+                    if (p && typeof p.catch === 'function') {
+                        p.catch(() => {});
+                    }
+                    return;
+                }
+            } catch (_) {}
             try {
                 const ctx = window._eoGetAudioCtx();
                 if (!ctx) return;

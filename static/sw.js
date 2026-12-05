@@ -1,11 +1,12 @@
-const CACHE_NAME = 'expenseorbit-v12';
+const CACHE_NAME = 'expenseorbit-v13';
 const ASSETS_TO_CACHE = [
   '/static/tailwind.min.css?v=4',
   '/static/style.css?v=4.6',
   '/static/offline.js',
   '/static/manifest.json',
   '/static/logo.png?v=4',
-  '/static/favicon.png?v=4'
+  '/static/favicon.png?v=4',
+  '/static/audio/Pew%20pew.mp3'
 ];
 
 const IMMUTABLE_CDN_HOSTS = [
