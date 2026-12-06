@@ -34,6 +34,9 @@ import re
 import csv
 import io
 import secrets
+import smtplib
+import threading
+from email.message import EmailMessage
 
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
@@ -2594,6 +2597,83 @@ def settings():
     return render_template('settings.html', user=user, webhook_token=token, webhook_url=webhook_url)
 
 # ================= HELP & FEEDBACK =================
+def _send_support_email(payload):
+    """Send support ticket & rating notification via Resend HTTPS API or SMTP."""
+    recipient = os.environ.get("SUPPORT_EMAIL", "luckyyyroyyy@gmail.com").strip() or "luckyyyroyyy@gmail.com"
+    stars = "★" * payload["rating"] + "☆" * (5 - payload["rating"])
+    email_subject = f"[ExpenseOrbit Support] {payload['rating']}/5 ({stars}) — {payload['category']}: {payload['subject']}"
+    email_body = (
+        f"New Help & Feedback submission on ExpenseOrbit\n"
+        f"{'=' * 50}\n"
+        f"Ticket ID : #{payload['ticket_id']}\n"
+        f"From      : {payload['user_name']} <{payload['user_email']}>\n"
+        f"Rating    : {payload['rating']}/5 ({stars})\n"
+        f"Category  : {payload['category']}\n"
+        f"Subject   : {payload['subject']}\n"
+        f"Submitted : {payload['created_at']} UTC\n"
+        f"{'=' * 50}\n\n"
+        f"{payload['message']}\n"
+    )
+
+    resend_key = os.environ.get("RESEND_API_KEY", "").strip()
+    if resend_key:
+        from_addr = os.environ.get("RESEND_FROM", "ExpenseOrbit Support <onboarding@resend.dev>").strip()
+        try:
+            res = requests.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
+                json={
+                    "from": from_addr,
+                    "to": [recipient],
+                    "reply_to": payload["user_email"],
+                    "subject": email_subject,
+                    "text": email_body,
+                },
+                timeout=10,
+            )
+            if not res.ok:
+                app.logger.warning("Resend email failed (%s): %s", res.status_code, res.text)
+            return res.ok
+        except Exception:
+            app.logger.exception("Resend support email error")
+
+    smtp_user = os.environ.get("SMTP_USER", "").strip()
+    smtp_pass = os.environ.get("SMTP_PASS", "").strip()
+    if smtp_user and smtp_pass:
+        smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip() or "smtp.gmail.com"
+        try:
+            smtp_port = int(os.environ.get("SMTP_PORT", "587"))
+        except ValueError:
+            smtp_port = 587
+
+        msg = EmailMessage()
+        msg["Subject"] = email_subject
+        msg["From"] = smtp_user
+        msg["To"] = recipient
+        if payload["user_email"]:
+            msg["Reply-To"] = payload["user_email"]
+        msg.set_content(email_body)
+
+        try:
+            if smtp_port == 465:
+                with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=10) as server:
+                    server.login(smtp_user, smtp_pass)
+                    server.send_message(msg)
+            else:
+                with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
+                    server.ehlo()
+                    server.starttls()
+                    server.ehlo()
+                    server.login(smtp_user, smtp_pass)
+                    server.send_message(msg)
+            return True
+        except Exception:
+            app.logger.exception("SMTP support email error")
+            return False
+
+    app.logger.info("Support ticket #%s saved for %s (configure RESEND_API_KEY or SMTP_USER/SMTP_PASS for email delivery)", payload["ticket_id"], recipient)
+    return False
+
 @app.route('/help', methods=['GET', 'POST'])
 @limiter.limit("20 per minute", methods=["POST"])
 @login_required
@@ -2623,7 +2703,21 @@ def help_center():
         )
         db.session.add(ticket)
         db.session.commit()
-        flash(f"Thanks! Your {rating}-star feedback and support message were submitted.", "success")
+
+        user = db.session.get(User, user_id)
+        mail_payload = {
+            "ticket_id": ticket.id,
+            "user_name": (user.name if user else session.get('user_name', 'User')) or 'User',
+            "user_email": (user.email if user else '') or '',
+            "rating": rating,
+            "category": category,
+            "subject": subject,
+            "message": message,
+            "created_at": ticket.created_at.strftime('%Y-%m-%d %H:%M'),
+        }
+        threading.Thread(target=_send_support_email, args=(mail_payload,), daemon=True).start()
+
+        flash(f"Thanks! Your {rating}-star feedback and support message were sent.", "success")
         return redirect(url_for('help_center'))
 
     tickets = SupportTicket.query.filter_by(user_id=user_id).order_by(
