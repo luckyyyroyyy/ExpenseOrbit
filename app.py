@@ -185,6 +185,24 @@ class User(db.Model):
     oauth_provider = db.Column(db.String(32), default='local')
     oauth_sub = db.Column(db.String(200), nullable=True)
     avatar_url = db.Column(db.String(500), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    last_seen_at = db.Column(db.DateTime, nullable=True, index=True)
+
+class PwaDevice(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    device_key = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    platform = db.Column(db.String(20), default='other', index=True)
+    install_type = db.Column(db.String(20), default='standalone')
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True, index=True)
+    installed_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    last_seen_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    launch_count = db.Column(db.Integer, default=1)
+
+class UsageEvent(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    event_type = db.Column(db.String(40), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
 
 class SmsEvent(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -280,11 +298,19 @@ def _ensure_schema_columns():
         if 'avatar_url' not in columns:
             db.session.execute(db.text(f"ALTER TABLE {user_table} ADD COLUMN avatar_url VARCHAR(500)"))
             changed = True
+        if 'created_at' not in columns:
+            db.session.execute(db.text(f"ALTER TABLE {user_table} ADD COLUMN created_at TIMESTAMP"))
+            changed = True
+        if 'last_seen_at' not in columns:
+            db.session.execute(db.text(f"ALTER TABLE {user_table} ADD COLUMN last_seen_at TIMESTAMP"))
+            changed = True
         if changed:
             db.session.commit()
 
     tables = set(inspector.get_table_names())
     index_specs = [
+        ('user', 'ix_user_created_at', 'created_at'),
+        ('user', 'ix_user_last_seen_at', 'last_seen_at'),
         ('sms_event', 'ix_sms_event_created_at', 'created_at'),
         ('sms_event', 'ix_sms_event_user_id', 'user_id'),
         ('expense', 'ix_expense_expense_date', 'expense_date'),
@@ -297,11 +323,17 @@ def _ensure_schema_columns():
         ('savings_goal', 'ix_savings_goal_user_id', 'user_id'),
         ('support_ticket', 'ix_support_ticket_user_id', 'user_id'),
         ('support_ticket', 'ix_support_ticket_created_at', 'created_at'),
+        ('pwa_device', 'ix_pwa_device_installed_at', 'installed_at'),
+        ('pwa_device', 'ix_pwa_device_last_seen_at', 'last_seen_at'),
+        ('pwa_device', 'ix_pwa_device_platform', 'platform'),
+        ('usage_event', 'ix_usage_event_type', 'event_type'),
+        ('usage_event', 'ix_usage_event_created_at', 'created_at'),
     ]
     idx_changed = False
     for table_name, index_name, col_name in index_specs:
         if table_name in tables:
-            db.session.execute(db.text(f"CREATE INDEX IF NOT EXISTS {index_name} ON {table_name} ({col_name})"))
+            target_table = db.engine.dialect.identifier_preparer.quote(table_name) if table_name == 'user' else table_name
+            db.session.execute(db.text(f"CREATE INDEX IF NOT EXISTS {index_name} ON {target_table} ({col_name})"))
             idx_changed = True
     if idx_changed:
         db.session.commit()
@@ -323,10 +355,50 @@ def get_user_currency():
     code = code if code in CURRENCY_MAP else 'INR'
     return code, CURRENCY_MAP[code]
 
+ADMIN_EMAILS = {
+    email.strip().lower()
+    for email in os.environ.get("ADMIN_EMAIL", "luckyyyroyyy@gmail.com").split(",")
+    if email.strip()
+}
+
+def _current_owner_user():
+    user_id = session.get('user_id')
+    if not user_id:
+        return None
+    user = db.session.get(User, user_id)
+    if not user or not user.email:
+        return None
+    return user if user.email.strip().lower() in ADMIN_EMAILS else None
+
+def owner_required(f):
+    @wraps(f)
+    def wrap(*args, **kwargs):
+        if _current_owner_user() is None:
+            abort(404)
+        return f(*args, **kwargs)
+    return wrap
+
+def log_usage_event(event_type, user_id=None):
+    """Persist lightweight feature usage events without interrupting the caller."""
+    try:
+        db.session.add(UsageEvent(event_type=str(event_type)[:40], user_id=user_id))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
 @app.before_request
 def _keep_session_persistent():
-    if 'user_id' in session and not session.permanent:
-        session.permanent = True
+    if 'user_id' in session:
+        if not session.permanent:
+            session.permanent = True
+        now_ts = int(datetime.utcnow().timestamp())
+        if now_ts - int(session.get('_last_seen_ping', 0) or 0) >= 300:
+            try:
+                User.query.filter_by(id=session['user_id']).update({'last_seen_at': datetime.utcnow()})
+                db.session.commit()
+                session['_last_seen_ping'] = now_ts
+            except Exception:
+                db.session.rollback()
 
 def _get_user_avatar():
     if 'user_id' not in session:
@@ -345,6 +417,7 @@ def inject_globals():
         'currencies': CURRENCY_MAP,
         'active_endpoint': request.endpoint or '',
         'user_avatar': _get_user_avatar(),
+        'is_owner_admin': bool(_current_owner_user()),
     }
 
 def invalidate_user_cache(user_id):
@@ -459,7 +532,8 @@ def register():
             flash("Email already exists", "danger")
             return redirect(url_for('register'))
 
-        user = User(name=name, email=email, password=password)
+        now_utc = datetime.utcnow()
+        user = User(name=name, email=email, password=password, created_at=now_utc, last_seen_at=now_utc)
         db.session.add(user)
         db.session.commit()
         
@@ -489,11 +563,17 @@ def login():
             return redirect(url_for('login'))
 
         if user and user.password and check_password_hash(user.password, password):
+            now_utc = datetime.utcnow()
+            user.last_seen_at = now_utc
+            if not user.created_at:
+                user.created_at = now_utc
+            db.session.commit()
             session.permanent = True
             session['user_id'] = user.id
             session['user_name'] = user.name
             session['user_currency'] = user.currency or 'INR'
             session['user_avatar'] = user.avatar_url or ''
+            session['_last_seen_ping'] = int(now_utc.timestamp())
             seed_default_categories(user.id)
             return redirect(url_for('index'))
 
@@ -527,6 +607,7 @@ def _complete_oauth_login(provider, subject_id, email, full_name, avatar_url=Non
     if isinstance(avatar_url, str) and avatar_url.strip().startswith('https://'):
         clean_avatar = avatar_url.strip()[:500]
 
+    now_utc = datetime.utcnow()
     user = User.query.filter_by(oauth_provider=provider, oauth_sub=subject_id).first()
     if user:
         changed = False
@@ -536,8 +617,10 @@ def _complete_oauth_login(provider, subject_id, email, full_name, avatar_url=Non
         if full_name and not user.name:
             user.name = full_name.strip()[:100]
             changed = True
-        if changed:
-            db.session.commit()
+        user.last_seen_at = now_utc
+        if not user.created_at:
+            user.created_at = now_utc
+        db.session.commit()
     else:
         user = User.query.filter_by(email=normalized_email).first()
         if user:
@@ -547,6 +630,9 @@ def _complete_oauth_login(provider, subject_id, email, full_name, avatar_url=Non
                 user.name = full_name.strip()[:100]
             if clean_avatar:
                 user.avatar_url = clean_avatar
+            user.last_seen_at = now_utc
+            if not user.created_at:
+                user.created_at = now_utc
             db.session.commit()
         else:
             display_name = (full_name or normalized_email.split('@')[0]).strip()[:100]
@@ -557,6 +643,8 @@ def _complete_oauth_login(provider, subject_id, email, full_name, avatar_url=Non
                 oauth_provider=provider,
                 oauth_sub=subject_id,
                 avatar_url=clean_avatar,
+                created_at=now_utc,
+                last_seen_at=now_utc,
             )
             db.session.add(user)
             db.session.commit()
@@ -567,6 +655,7 @@ def _complete_oauth_login(provider, subject_id, email, full_name, avatar_url=Non
     session['user_name'] = user.name
     session['user_currency'] = user.currency or 'INR'
     session['user_avatar'] = user.avatar_url or ''
+    session['_last_seen_ping'] = int(now_utc.timestamp())
     flash(f"Signed in with {provider.title()} as {user.name}.", "success")
     return redirect(url_for('index'))
 
@@ -1205,6 +1294,7 @@ def add_auto_expense():
         user = db.session.get(User, session['user_id'])
         ok, result, _ = record_sms_transaction(user, sms_text)
         if ok:
+            log_usage_event('sms_import', user.id)
             _, currency_symbol = get_user_currency()
             direction = "Credited from" if result["tx_type"] == "credit" else "Debited to"
             flash(f"SMS logged ({result['tx_type'].upper()}): {currency_symbol}{result['amount']:,.2f} {direction} {result['counterparty']}", "success")
@@ -1686,7 +1776,8 @@ def export_csv():
     response = make_response(output.getvalue())
     response.headers["Content-Disposition"] = f"attachment; filename=ExpenseOrbit_{year}_{month}.csv"
     response.headers["Content-type"] = "text/csv"
-    
+    log_usage_event('csv_export', user_id)
+
     return response
 
 # ================= REPORT PAGE VIEWER =================
@@ -2002,6 +2093,7 @@ def download_report():
 
     doc.build(elements)
     pdf_buf.seek(0)
+    log_usage_event('pdf_report', user_id)
 
     return send_file(
         pdf_buf,
@@ -2340,6 +2432,7 @@ def scan_receipt():
             text = pytesseract.image_to_string(img, config='--psm 6')
 
         parsed = parse_receipt_text(text)
+        log_usage_event('receipt_scan', session.get('user_id'))
         return jsonify({
             "success": True,
             **parsed,
@@ -2793,6 +2886,182 @@ def help_center():
         server_mail_configured=server_mail_configured,
         user_name=(user.name if user else session.get('user_name', 'User')) or 'User',
         user_email=(user.email if user else '') or '',
+    )
+
+@app.route('/api/app/state', methods=['POST'])
+@limiter.limit("30 per minute")
+@login_required
+def api_app_state():
+    """Quietly record PWA install & standalone launch state for installed-client metrics."""
+    data = request.get_json(silent=True) or {}
+    raw_key = str(data.get('device_key', '')).strip()
+    clean_key = re.sub(r'[^A-Za-z0-9_-]', '', raw_key)[:64]
+    if len(clean_key) < 8:
+        return jsonify({"ok": False}), 400
+
+    platform = str(data.get('platform', 'other')).strip().lower()
+    if platform not in {'android', 'ios', 'desktop', 'other'}:
+        platform = 'other'
+
+    event = str(data.get('event', 'standalone')).strip().lower()
+    if event not in {'install', 'standalone'}:
+        event = 'standalone'
+
+    now_utc = datetime.utcnow()
+    user_id = session.get('user_id')
+    try:
+        device = PwaDevice.query.filter_by(device_key=clean_key).first()
+        if device:
+            device.last_seen_at = now_utc
+            device.platform = platform
+            if user_id:
+                device.user_id = user_id
+            if event == 'install':
+                device.install_type = 'appinstalled'
+            else:
+                device.launch_count = (device.launch_count or 0) + 1
+        else:
+            device = PwaDevice(
+                device_key=clean_key,
+                platform=platform,
+                install_type='appinstalled' if event == 'install' else 'standalone',
+                user_id=user_id,
+                installed_at=now_utc,
+                last_seen_at=now_utc,
+                launch_count=1,
+            )
+            db.session.add(device)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({"ok": False}), 500
+
+    return jsonify({"ok": True})
+
+@app.route('/admin')
+@owner_required
+def admin_console():
+    now_utc = datetime.utcnow()
+    t_24h = now_utc - timedelta(hours=24)
+    t_7d = now_utc - timedelta(days=7)
+    t_30d = now_utc - timedelta(days=30)
+
+    total_users = User.query.count()
+    users_24h = User.query.filter(User.created_at >= t_24h).count()
+    users_7d = User.query.filter(User.created_at >= t_7d).count()
+    dau = User.query.filter(User.last_seen_at >= t_24h).count()
+    wau = User.query.filter(User.last_seen_at >= t_7d).count()
+    mau = User.query.filter(User.last_seen_at >= t_30d).count()
+    google_users = User.query.filter_by(oauth_provider='google').count()
+    email_users = max(0, total_users - google_users)
+    sms_enabled_users = User.query.filter_by(sms_detector_enabled=True).count()
+
+    total_installs = PwaDevice.query.count()
+    installs_7d = PwaDevice.query.filter(PwaDevice.installed_at >= t_7d).count()
+    total_launches = int(db.session.query(db.func.coalesce(db.func.sum(PwaDevice.launch_count), 0)).scalar() or 0)
+
+    platform_rows = db.session.query(PwaDevice.platform, db.func.count(PwaDevice.id)).group_by(PwaDevice.platform).all()
+    platform_counts = {'android': 0, 'ios': 0, 'desktop': 0, 'other': 0}
+    for plat, cnt in platform_rows:
+        key = plat if plat in platform_counts else 'other'
+        platform_counts[key] += int(cnt or 0)
+
+    usage_rows = db.session.query(UsageEvent.event_type, db.func.count(UsageEvent.id)).group_by(UsageEvent.event_type).all()
+    usage_counts = {ev: int(cnt or 0) for ev, cnt in usage_rows}
+
+    total_expenses = Expense.query.count()
+    total_incomes = Income.query.count()
+    total_budgets = Budget.query.count()
+    total_subscriptions = Subscription.query.count()
+    total_goals = SavingsGoal.query.count()
+    total_sms_events = SmsEvent.query.count()
+    total_tickets = SupportTicket.query.count()
+    avg_rating = db.session.query(db.func.avg(SupportTicket.rating)).scalar()
+    avg_rating_str = f"{float(avg_rating):.2f}" if avg_rating is not None else "—"
+
+    # 14-day daily trend (signups & PWA installs)
+    days_window = 14
+    start_date = (now_utc - timedelta(days=days_window - 1)).date()
+    start_dt = datetime.combine(start_date, datetime.min.time())
+    day_keys = [(start_date + timedelta(days=i)) for i in range(days_window)]
+    signups_by_day = {d: 0 for d in day_keys}
+    installs_by_day = {d: 0 for d in day_keys}
+
+    for (dt_val,) in db.session.query(User.created_at).filter(User.created_at >= start_dt).all():
+        if dt_val:
+            d = dt_val.date()
+            if d in signups_by_day:
+                signups_by_day[d] += 1
+
+    for (dt_val,) in db.session.query(PwaDevice.installed_at).filter(PwaDevice.installed_at >= start_dt).all():
+        if dt_val:
+            d = dt_val.date()
+            if d in installs_by_day:
+                installs_by_day[d] += 1
+
+    trend_labels = [d.strftime('%b %d') for d in day_keys]
+    trend_signups = [signups_by_day[d] for d in day_keys]
+    trend_installs = [installs_by_day[d] for d in day_keys]
+
+    recent_users = User.query.order_by(
+        db.func.coalesce(User.last_seen_at, User.created_at).desc(),
+        User.id.desc()
+    ).limit(25).all()
+    user_ids = [u.id for u in recent_users]
+    exp_count_map = {}
+    if user_ids:
+        for uid, cnt in db.session.query(Expense.user_id, db.func.count(Expense.id)).filter(
+            Expense.user_id.in_(user_ids)
+        ).group_by(Expense.user_id).all():
+            exp_count_map[uid] = int(cnt or 0)
+
+    recent_devices = PwaDevice.query.order_by(PwaDevice.last_seen_at.desc(), PwaDevice.id.desc()).limit(20).all()
+    recent_tickets = SupportTicket.query.order_by(SupportTicket.created_at.desc(), SupportTicket.id.desc()).limit(20).all()
+
+    lookup_ids = {d.user_id for d in recent_devices if d.user_id} | {t.user_id for t in recent_tickets if t.user_id}
+    user_map = {}
+    if lookup_ids:
+        for u in User.query.filter(User.id.in_(lookup_ids)).all():
+            user_map[u.id] = u
+
+    return render_template(
+        'admin.html',
+        now_utc=now_utc,
+        metrics={
+            'total_users': total_users,
+            'users_24h': users_24h,
+            'users_7d': users_7d,
+            'dau': dau,
+            'wau': wau,
+            'mau': mau,
+            'google_users': google_users,
+            'email_users': email_users,
+            'sms_enabled_users': sms_enabled_users,
+            'total_installs': total_installs,
+            'installs_7d': installs_7d,
+            'total_launches': total_launches,
+            'platform_counts': platform_counts,
+            'total_expenses': total_expenses,
+            'total_incomes': total_incomes,
+            'total_budgets': total_budgets,
+            'total_subscriptions': total_subscriptions,
+            'total_goals': total_goals,
+            'total_sms_events': total_sms_events,
+            'receipt_scans': usage_counts.get('receipt_scan', 0),
+            'sms_imports': usage_counts.get('sms_import', 0),
+            'csv_exports': usage_counts.get('csv_export', 0),
+            'pdf_reports': usage_counts.get('pdf_report', 0),
+            'total_tickets': total_tickets,
+            'avg_rating_str': avg_rating_str,
+        },
+        trend_labels=trend_labels,
+        trend_signups=trend_signups,
+        trend_installs=trend_installs,
+        recent_users=recent_users,
+        exp_count_map=exp_count_map,
+        recent_devices=recent_devices,
+        recent_tickets=recent_tickets,
+        user_map=user_map,
     )
 
 # ================= HEALTH CHECK & ERROR HANDLERS =================

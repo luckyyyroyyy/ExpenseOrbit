@@ -373,6 +373,7 @@
         document.addEventListener('DOMContentLoaded', () => {
             if (window.lucide) lucide.createIcons();
             eoConsumeFlashes();
+            if (window.eoSyncClientState) window.eoSyncClientState();
         });
         document.addEventListener('htmx:beforeRequest', (evt) => {
             if (!evt.detail?.boosted) return;
@@ -395,6 +396,59 @@
                 setTimeout(() => bar.classList.remove('is-done'), 260);
             }
         });
+
+        (function () {
+            function getClientUid() {
+                let uid = '';
+                try {
+                    uid = localStorage.getItem('eo_client_uid') || '';
+                    if (!uid) {
+                        uid = (window.crypto && crypto.randomUUID)
+                            ? crypto.randomUUID().replace(/[^a-zA-Z0-9_-]/g, '')
+                            : ('eo' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+                        localStorage.setItem('eo_client_uid', uid);
+                    }
+                } catch (_) {}
+                return uid;
+            }
+
+            function getPlatform() {
+                const ua = navigator.userAgent || '';
+                if (/Android/i.test(ua)) return 'android';
+                if (/iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'ios';
+                return /Windows|Macintosh|Linux|CrOS/i.test(ua) ? 'desktop' : 'other';
+            }
+
+            function postClientState(eventKind) {
+                const deviceKey = getClientUid();
+                if (!deviceKey) return;
+                const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+                fetch('/api/app/state', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+                    body: JSON.stringify({ device_key: deviceKey, platform: getPlatform(), event: eventKind }),
+                    keepalive: true
+                }).catch(() => {});
+            }
+
+            window.addEventListener('appinstalled', () => {
+                postClientState('install');
+            });
+
+            window.eoSyncClientState = function () {
+                const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+                    || window.matchMedia('(display-mode: minimal-ui)').matches
+                    || window.matchMedia('(display-mode: fullscreen)').matches
+                    || window.navigator.standalone === true
+                    || document.referrer.startsWith('android-app://');
+                if (!isStandalone) return;
+                try {
+                    if (sessionStorage.getItem('eo_state_synced')) return;
+                    sessionStorage.setItem('eo_state_synced', '1');
+                } catch (_) {}
+                postClientState('standalone');
+            };
+        })();
 
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
@@ -536,6 +590,13 @@
 
             <!-- Sidebar Footer: User & Settings -->
             <div class="p-3 border-t space-y-1" style="border-color: var(--border-color);">
+                {% if is_owner_admin %}
+                <a href="{{ url_for('admin_console') }}" hx-boost="true"
+                    class="eo-nav-link {% if active_endpoint == 'admin_console' %}active{% endif %}">
+                    <i data-lucide="activity" class="w-4 h-4"></i>
+                    <span>App Monitor</span>
+                </a>
+                {% endif %}
                 <a href="{{ url_for('help_center') }}" hx-boost="true"
                     class="eo-nav-link {% if active_endpoint == 'help_center' %}active{% endif %}">
                     <i data-lucide="life-buoy" class="w-4 h-4"></i>

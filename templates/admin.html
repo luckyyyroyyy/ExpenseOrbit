@@ -1,0 +1,333 @@
+{% extends "base.html" %}
+{% block title %}App Monitor{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto space-y-6">
+    <!-- Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+            <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider mb-2 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+                <span>Private Owner Console</span>
+            </div>
+            <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight" style="color: var(--text-primary);">
+                ExpenseOrbit Live Monitor
+            </h1>
+            <p class="text-xs sm:text-sm mt-1" style="color: var(--text-muted);">
+                Users, active sessions, PWA app installs, feature adoption &amp; client ratings · Updated {{ now_utc.strftime('%Y-%m-%d %H:%M') }} UTC
+            </p>
+        </div>
+        <div class="flex items-center gap-2">
+            <a href="{{ url_for('admin_console') }}" class="eo-btn-secondary !py-2 !px-3.5 !text-xs">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                <span>Refresh</span>
+            </a>
+        </div>
+    </div>
+
+    <!-- Top KPI Row -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <!-- Total Users -->
+        <div class="eo-card p-5 space-y-3">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider" style="color: var(--text-muted);">Total Users</span>
+                <span class="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 flex items-center justify-center">
+                    <i data-lucide="users" class="w-4 h-4"></i>
+                </span>
+            </div>
+            <p class="text-3xl font-extrabold font-mono-num" style="color: var(--text-primary);">{{ metrics.total_users }}</p>
+            <div class="flex flex-wrap items-center gap-2 text-xs" style="color: var(--text-secondary);">
+                <span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 font-semibold">
+                    +{{ metrics.users_24h }} today
+                </span>
+                <span class="px-2 py-0.5 rounded-md font-medium" style="background-color: var(--bg-subtle);">
+                    +{{ metrics.users_7d }} (7d)
+                </span>
+                <span class="text-[11px]" style="color: var(--text-muted);">
+                    {{ metrics.google_users }} Google · {{ metrics.email_users }} Email
+                </span>
+            </div>
+        </div>
+
+        <!-- Active Users -->
+        <div class="eo-card p-5 space-y-3">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider" style="color: var(--text-muted);">Active Users</span>
+                <span class="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center">
+                    <i data-lucide="activity" class="w-4 h-4"></i>
+                </span>
+            </div>
+            <p class="text-3xl font-extrabold font-mono-num" style="color: var(--text-primary);">
+                {{ metrics.dau }} <span class="text-sm font-semibold" style="color: var(--text-muted);">DAU</span>
+            </p>
+            <div class="flex items-center gap-3 text-xs" style="color: var(--text-secondary);">
+                <span><strong class="font-mono-num" style="color: var(--text-primary);">{{ metrics.wau }}</strong> WAU (7d)</span>
+                <span style="color: var(--border-strong);">·</span>
+                <span><strong class="font-mono-num" style="color: var(--text-primary);">{{ metrics.mau }}</strong> MAU (30d)</span>
+            </div>
+        </div>
+
+        <!-- PWA Downloads / App Installs -->
+        <div class="eo-card p-5 space-y-3">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider" style="color: var(--text-muted);">App Installs (PWA)</span>
+                <span class="w-9 h-9 rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 flex items-center justify-center">
+                    <i data-lucide="smartphone" class="w-4 h-4"></i>
+                </span>
+            </div>
+            <p class="text-3xl font-extrabold font-mono-num" style="color: var(--text-primary);">{{ metrics.total_installs }}</p>
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                <span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                    Android {{ metrics.platform_counts.android }}
+                </span>
+                <span class="px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300">
+                    iOS {{ metrics.platform_counts.ios }}
+                </span>
+                <span class="px-2 py-0.5 rounded-md" style="background-color: var(--bg-subtle); color: var(--text-secondary);">
+                    Desktop {{ metrics.platform_counts.desktop }}
+                </span>
+                <span class="text-[11px] ml-auto" style="color: var(--text-muted);">{{ metrics.total_launches }} opens</span>
+            </div>
+        </div>
+
+        <!-- Ratings & Support -->
+        <div class="eo-card p-5 space-y-3">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider" style="color: var(--text-muted);">Client Rating</span>
+                <span class="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-500 flex items-center justify-center">
+                    <i data-lucide="star" class="w-4 h-4"></i>
+                </span>
+            </div>
+            <p class="text-3xl font-extrabold font-mono-num" style="color: var(--text-primary);">
+                {{ metrics.avg_rating_str }} <span class="text-sm font-semibold" style="color: var(--text-muted);">/ 5.0</span>
+            </p>
+            <div class="flex items-center gap-2 text-xs" style="color: var(--text-secondary);">
+                <span><strong class="font-mono-num" style="color: var(--text-primary);">{{ metrics.total_tickets }}</strong> feedback tickets</span>
+                <span style="color: var(--border-strong);">·</span>
+                <span><strong class="font-mono-num" style="color: var(--text-primary);">{{ metrics.sms_enabled_users }}</strong> SMS live</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Charts Row -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="eo-card p-5 lg:col-span-2">
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <h2 class="text-base font-bold" style="color: var(--text-primary);">14-Day Growth &amp; App Installs</h2>
+                    <p class="text-xs" style="color: var(--text-muted);">New registered accounts vs. unique installed devices</p>
+                </div>
+            </div>
+            <div id="eo-admin-growth-chart" class="h-64"></div>
+        </div>
+
+        <div class="eo-card p-5 flex flex-col justify-between">
+            <div>
+                <h2 class="text-base font-bold mb-1" style="color: var(--text-primary);">Feature Adoption</h2>
+                <p class="text-xs mb-4" style="color: var(--text-muted);">Cumulative actions across all clients</p>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+                <div class="p-3 rounded-xl border" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <p style="color: var(--text-muted);">Expenses</p>
+                    <p class="text-lg font-extrabold font-mono-num mt-0.5" style="color: var(--text-primary);">{{ metrics.total_expenses }}</p>
+                </div>
+                <div class="p-3 rounded-xl border" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <p style="color: var(--text-muted);">Incomes</p>
+                    <p class="text-lg font-extrabold font-mono-num mt-0.5" style="color: var(--text-primary);">{{ metrics.total_incomes }}</p>
+                </div>
+                <div class="p-3 rounded-xl border" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <p style="color: var(--text-muted);">AI Receipt Scans</p>
+                    <p class="text-lg font-extrabold font-mono-num mt-0.5 text-indigo-600">{{ metrics.receipt_scans }}</p>
+                </div>
+                <div class="p-3 rounded-xl border" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <p style="color: var(--text-muted);">SMS Detections</p>
+                    <p class="text-lg font-extrabold font-mono-num mt-0.5 text-emerald-600">{{ metrics.total_sms_events }}</p>
+                </div>
+                <div class="p-3 rounded-xl border" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <p style="color: var(--text-muted);">Budgets &amp; Subs</p>
+                    <p class="text-lg font-extrabold font-mono-num mt-0.5" style="color: var(--text-primary);">{{ metrics.total_budgets + metrics.total_subscriptions }}</p>
+                </div>
+                <div class="p-3 rounded-xl border" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <p style="color: var(--text-muted);">CSV / PDF Exports</p>
+                    <p class="text-lg font-extrabold font-mono-num mt-0.5" style="color: var(--text-primary);">{{ metrics.csv_exports + metrics.pdf_reports }}</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent Users & Devices -->
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
+        <!-- Recent Users -->
+        <div class="eo-card p-5 xl:col-span-2 overflow-hidden">
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <h2 class="text-base font-bold" style="color: var(--text-primary);">Recent Users ({{ metrics.total_users }})</h2>
+                    <p class="text-xs" style="color: var(--text-muted);">Sorted by latest activity</p>
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead>
+                        <tr class="border-b" style="border-color: var(--border-color); color: var(--text-muted);">
+                            <th class="py-2 pr-3 font-semibold">User</th>
+                            <th class="py-2 px-2 font-semibold">Auth</th>
+                            <th class="py-2 px-2 font-semibold text-right">Expenses</th>
+                            <th class="py-2 px-2 font-semibold">Joined</th>
+                            <th class="py-2 pl-2 font-semibold text-right">Last Seen</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y" style="border-color: var(--border-color);">
+                        {% for u in recent_users %}
+                        <tr>
+                            <td class="py-2.5 pr-3">
+                                <p class="font-bold truncate max-w-[180px]" style="color: var(--text-primary);">{{ u.name or 'User' }}</p>
+                                <p class="text-[11px] truncate max-w-[220px]" style="color: var(--text-muted);">{{ u.email }}</p>
+                            </td>
+                            <td class="py-2.5 px-2">
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase {{ 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300' if u.oauth_provider == 'google' else 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' }}">
+                                    {{ u.oauth_provider or 'local' }}
+                                </span>
+                            </td>
+                            <td class="py-2.5 px-2 text-right font-mono-num font-bold" style="color: var(--text-primary);">
+                                {{ exp_count_map.get(u.id, 0) }}
+                            </td>
+                            <td class="py-2.5 px-2 font-mono-num text-[11px]" style="color: var(--text-muted);">
+                                {{ u.created_at.strftime('%Y-%m-%d') if u.created_at else 'Legacy' }}
+                            </td>
+                            <td class="py-2.5 pl-2 text-right font-mono-num text-[11px]" style="color: var(--text-secondary);">
+                                {{ u.last_seen_at.strftime('%m-%d %H:%M') if u.last_seen_at else '—' }}
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="5" class="py-6 text-center" style="color: var(--text-muted);">No registered users yet.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Installed Devices -->
+        <div class="eo-card p-5 overflow-hidden">
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <h2 class="text-base font-bold" style="color: var(--text-primary);">Installed Devices</h2>
+                    <p class="text-xs" style="color: var(--text-muted);">Home screen &amp; app launches</p>
+                </div>
+            </div>
+            <div class="space-y-2.5">
+                {% for d in recent_devices %}
+                {% set owner = user_map.get(d.user_id) %}
+                <div class="p-3 rounded-xl border flex items-center justify-between gap-2 text-xs"
+                    style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                            <span class="font-bold uppercase text-[11px]" style="color: var(--text-primary);">{{ d.platform }}</span>
+                            <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                {{ d.install_type }}
+                            </span>
+                        </div>
+                        <p class="text-[11px] truncate mt-0.5" style="color: var(--text-muted);">
+                            {{ owner.email if owner else 'Anonymous device' }}
+                        </p>
+                    </div>
+                    <div class="text-right shrink-0">
+                        <p class="font-mono-num font-bold" style="color: var(--text-primary);">{{ d.launch_count or 1 }}x</p>
+                        <p class="text-[10px] font-mono-num" style="color: var(--text-muted);">
+                            {{ d.last_seen_at.strftime('%m-%d %H:%M') if d.last_seen_at else '' }}
+                        </p>
+                    </div>
+                </div>
+                {% else %}
+                <p class="text-xs py-6 text-center" style="color: var(--text-muted);">No PWA installs recorded yet.</p>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent Feedback & Tickets -->
+    <div class="eo-card p-5">
+        <div class="flex items-center justify-between mb-4">
+            <div>
+                <h2 class="text-base font-bold" style="color: var(--text-primary);">Recent Feedback &amp; Ratings</h2>
+                <p class="text-xs" style="color: var(--text-muted);">Latest submissions from /help</p>
+            </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {% for t in recent_tickets %}
+            {% set author = user_map.get(t.user_id) %}
+            <div class="p-4 rounded-xl border space-y-1.5" style="background-color: var(--bg-canvas); border-color: var(--border-color);">
+                <div class="flex items-center justify-between gap-2 text-xs">
+                    <span class="px-2 py-0.5 rounded-full font-bold text-[10px] uppercase bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                        {{ t.category }}
+                    </span>
+                    <span class="font-mono-num font-bold text-amber-500">★ {{ t.rating }}/5</span>
+                </div>
+                <p class="text-sm font-bold" style="color: var(--text-primary);">{{ t.subject }}</p>
+                <p class="text-xs line-clamp-2" style="color: var(--text-secondary);">{{ t.message }}</p>
+                <p class="text-[11px] pt-1" style="color: var(--text-muted);">
+                    {{ author.email if author else ('User #' ~ t.user_id) }} · {{ t.created_at.strftime('%Y-%m-%d %H:%M') if t.created_at else '' }} UTC
+                </p>
+            </div>
+            {% else %}
+            <p class="text-xs py-6 text-center col-span-2" style="color: var(--text-muted);">No feedback tickets submitted yet.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    (function () {
+        const labels = {{ trend_labels | tojson }};
+        const signups = {{ trend_signups | tojson }};
+        const installs = {{ trend_installs | tojson }};
+
+        function renderAdminChart() {
+            const el = document.getElementById('eo-admin-growth-chart');
+            if (!el || !window.ApexCharts) return;
+            const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+            el.innerHTML = '';
+            new ApexCharts(el, {
+                chart: {
+                    type: 'area',
+                    height: 256,
+                    toolbar: { show: false },
+                    fontFamily: 'Plus Jakarta Sans, sans-serif',
+                    background: 'transparent',
+                },
+                theme: { mode: isDark ? 'dark' : 'light' },
+                colors: ['#4f46e5', '#10b981'],
+                stroke: { curve: 'smooth', width: 2.5 },
+                fill: { type: 'gradient', gradient: { opacityFrom: 0.25, opacityTo: 0.02 } },
+                dataLabels: { enabled: false },
+                series: [
+                    { name: 'New Signups', data: signups },
+                    { name: 'App Installs', data: installs },
+                ],
+                xaxis: {
+                    categories: labels,
+                    labels: { style: { colors: isDark ? '#94a3b8' : '#64748b', fontSize: '11px' } },
+                },
+                yaxis: {
+                    min: 0,
+                    forceNiceScale: true,
+                    labels: {
+                        formatter: (val) => Math.round(val),
+                        style: { colors: isDark ? '#94a3b8' : '#64748b', fontSize: '11px' },
+                    },
+                },
+                grid: { borderColor: isDark ? '#1e293b' : '#e2e8f0', strokeDashArray: 4 },
+                legend: { position: 'top', horizontalAlign: 'right' },
+            }).render();
+        }
+
+        if (window.eoLoadApexCharts) {
+            window.eoLoadApexCharts().then(renderAdminChart).catch(() => {});
+        }
+        window.addEventListener('eo-theme-changed', renderAdminChart);
+    })();
+</script>
+{% endblock %}
