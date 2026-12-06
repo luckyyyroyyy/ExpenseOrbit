@@ -20,7 +20,7 @@
             </div>
         </div>
 
-        <form method="POST" action="{{ url_for('help_center') }}" class="space-y-5">
+        <form method="POST" action="{{ url_for('help_center') }}" @submit.prevent="submitHelpForm()" class="space-y-5">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="rating" :value="rating">
 
@@ -51,7 +51,7 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                     <label for="help-category" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Topic / Category</label>
-                    <select id="help-category" name="category" class="eo-select">
+                    <select id="help-category" name="category" x-model="category" class="eo-select">
                         <option value="Bug / Issue">Bug / Issue</option>
                         <option value="Receipt OCR">AI Receipt Scanner</option>
                         <option value="SMS Detector">Live SMS Detector</option>
@@ -64,21 +64,35 @@
 
                 <div>
                     <label for="help-subject" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Subject</label>
-                    <input type="text" id="help-subject" name="subject" required maxlength="150"
+                    <input type="text" id="help-subject" name="subject" x-model="subject" required maxlength="150"
                            placeholder="Short summary of your issue or feedback" class="eo-input">
                 </div>
             </div>
 
             <div>
                 <label for="help-message" class="block text-xs font-semibold uppercase tracking-wider mb-2" style="color: var(--text-secondary);">Describe What Happened</label>
-                <textarea id="help-message" name="message" rows="4" required maxlength="3000"
+                <textarea id="help-message" name="message" x-model="message" rows="4" required maxlength="3000"
                           placeholder="Tell us the steps, device (Android / iPhone / Desktop), or suggestions..." class="eo-textarea"></textarea>
             </div>
 
-            <button type="submit" class="eo-btn-primary w-full !py-3">
+            <button type="submit" :disabled="submitting" class="eo-btn-primary w-full !py-3">
                 <i data-lucide="send" class="w-4 h-4"></i>
-                <span>Submit Feedback &amp; Rating</span>
+                <span x-text="submitting ? 'Sending...' : 'Submit Feedback &amp; Rating'"></span>
             </button>
+        </form>
+
+        <!-- Browser-Direct FormSubmit Form (used for initial activation or direct fallback) -->
+        <form id="eo-formsubmit-direct" method="POST" action="https://formsubmit.co/{{ formsubmit_target }}" class="hidden">
+            <input type="hidden" name="name" value="{{ user_name }}">
+            <input type="hidden" name="email" value="{{ user_email }}">
+            <input type="hidden" name="rating" value="5/5">
+            <input type="hidden" name="category" value="Bug / Issue">
+            <input type="hidden" name="subject" value="">
+            <input type="hidden" name="message" value="">
+            <input type="hidden" name="_subject" value="">
+            <input type="hidden" name="_replyto" value="{{ user_email }}">
+            <input type="hidden" name="_template" value="table">
+            <input type="hidden" name="_next" value="{{ url_for('help_center', sent='1', _external=True) }}">
         </form>
     </div>
 
@@ -135,9 +149,18 @@
 {% block scripts %}
 <script>
 function helpFormState() {
+    const formTarget = {{ formsubmit_target | tojson }};
+    const userName = {{ user_name | tojson }};
+    const userEmail = {{ user_email | tojson }};
+    const serverMailConfigured = {{ 'true' if server_mail_configured else 'false' }};
+
     return {
         rating: 5,
         hoverRating: 0,
+        category: 'Bug / Issue',
+        subject: '',
+        message: '',
+        submitting: false,
         ratingLabel() {
             const r = this.hoverRating || this.rating;
             const labels = {
@@ -148,6 +171,88 @@ function helpFormState() {
                 5: '5 / 5 · Excellent!'
             };
             return labels[r] || '5 / 5 · Excellent!';
+        },
+        async submitHelpForm() {
+            const subj = this.subject.trim();
+            const msg = this.message.trim();
+            if (!subj || !msg) {
+                if (window.eoNotify) window.eoNotify('Please enter both a subject and details.', 'warning', 'Missing Details');
+                return;
+            }
+            this.submitting = true;
+            const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            try {
+                const saveRes = await fetch('/help', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRFToken': csrf
+                    },
+                    body: JSON.stringify({
+                        category: this.category,
+                        subject: subj,
+                        message: msg,
+                        rating: this.rating
+                    })
+                });
+                const saveData = await saveRes.json();
+                if (!saveRes.ok || !saveData.success) {
+                    if (window.eoNotify) window.eoNotify(saveData.message || 'Could not submit feedback.', 'danger', 'Error');
+                    this.submitting = false;
+                    return;
+                }
+
+                if (!serverMailConfigured) {
+                    const stars = '★'.repeat(this.rating) + '☆'.repeat(5 - this.rating);
+                    const fsSubject = `[ExpenseOrbit Support] ${this.rating}/5 (${stars}) — ${this.category}: ${subj}`;
+                    const submitDirectFallback = () => {
+                        const df = document.getElementById('eo-formsubmit-direct');
+                        if (!df) return;
+                        df.querySelector('[name="rating"]').value = `${this.rating}/5 (${stars})`;
+                        df.querySelector('[name="category"]').value = this.category;
+                        df.querySelector('[name="subject"]').value = subj;
+                        df.querySelector('[name="message"]').value = msg;
+                        df.querySelector('[name="_subject"]').value = fsSubject;
+                        df.submit();
+                    };
+                    try {
+                        const fsRes = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(formTarget)}`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json'
+                            },
+                            body: JSON.stringify({
+                                name: userName,
+                                email: userEmail || formTarget,
+                                rating: `${this.rating}/5 (${stars})`,
+                                category: this.category,
+                                subject: subj,
+                                ticket_id: `#${saveData.ticket_id}`,
+                                message: msg,
+                                _subject: fsSubject,
+                                _replyto: userEmail || formTarget,
+                                _template: 'table'
+                            })
+                        });
+                        const fsData = await fsRes.json().catch(() => ({}));
+                        if (!fsRes.ok || fsData.success === false || fsData.success === 'false' || /activate/i.test(String(fsData.message || ''))) {
+                            submitDirectFallback();
+                            return;
+                        }
+                    } catch (_) {
+                        submitDirectFallback();
+                        return;
+                    }
+                }
+
+                if (window.eoNotify) window.eoNotify(saveData.message || 'Feedback sent!', 'success', 'Submitted');
+                setTimeout(() => window.location.reload(), 650);
+            } catch (e) {
+                if (window.eoNotify) window.eoNotify('Network error while submitting.', 'danger', 'Error');
+                this.submitting = false;
+            }
         }
     };
 }

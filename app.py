@@ -2717,17 +2717,28 @@ def _send_support_email(payload):
 @login_required
 def help_center():
     user_id = session['user_id']
+    support_email = os.environ.get("SUPPORT_EMAIL", "luckyyyroyyy@gmail.com").strip() or "luckyyyroyyy@gmail.com"
+    formsubmit_target = os.environ.get("FORMSUBMIT_TARGET", support_email).strip() or support_email
+    server_mail_configured = bool(
+        os.environ.get("RESEND_API_KEY", "").strip()
+        or (os.environ.get("SMTP_USER", "").strip() and os.environ.get("SMTP_PASS", "").strip())
+    )
+
     if request.method == 'POST':
-        category = request.form.get('category', 'Bug / Issue').strip()[:60] or 'Bug / Issue'
-        subject = request.form.get('subject', '').strip()[:150]
-        message = request.form.get('message', '').strip()[:3000]
+        data = request.get_json(silent=True) if request.is_json else None
+        src = data if isinstance(data, dict) else request.form
+        category = str(src.get('category', 'Bug / Issue')).strip()[:60] or 'Bug / Issue'
+        subject = str(src.get('subject', '')).strip()[:150]
+        message = str(src.get('message', '')).strip()[:3000]
         try:
-            rating = int(request.form.get('rating', 5))
+            rating = int(src.get('rating', 5))
         except (ValueError, TypeError):
             rating = 5
         rating = max(1, min(5, rating))
 
         if not subject or not message:
+            if request.is_json:
+                return jsonify({"success": False, "message": "Please provide both a subject and details so we can help."}), 400
             flash("Please provide both a subject and details so we can help.", "warning")
             return redirect(url_for('help_center'))
 
@@ -2754,15 +2765,35 @@ def help_center():
             "created_at": ticket.created_at.strftime('%Y-%m-%d %H:%M'),
             "site_origin": request.url_root.rstrip('/'),
         }
-        threading.Thread(target=_send_support_email, args=(mail_payload,), daemon=True).start()
+        if server_mail_configured:
+            threading.Thread(target=_send_support_email, args=(mail_payload,), daemon=True).start()
+
+        if request.is_json:
+            return jsonify({
+                "success": True,
+                "ticket_id": ticket.id,
+                "server_mailed": server_mail_configured,
+                "message": f"Thanks! Your {rating}-star feedback and support message were saved."
+            })
 
         flash(f"Thanks! Your {rating}-star feedback and support message were sent.", "success")
         return redirect(url_for('help_center'))
 
+    if request.args.get('sent') == '1':
+        flash("Thanks! Your feedback and rating were sent to support.", "success")
+
+    user = db.session.get(User, user_id)
     tickets = SupportTicket.query.filter_by(user_id=user_id).order_by(
         SupportTicket.created_at.desc(), SupportTicket.id.desc()
     ).all()
-    return render_template('help.html', tickets=tickets)
+    return render_template(
+        'help.html',
+        tickets=tickets,
+        formsubmit_target=formsubmit_target,
+        server_mail_configured=server_mail_configured,
+        user_name=(user.name if user else session.get('user_name', 'User')) or 'User',
+        user_email=(user.email if user else '') or '',
+    )
 
 # ================= HEALTH CHECK & ERROR HANDLERS =================
 @app.route('/health')
