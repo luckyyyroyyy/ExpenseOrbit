@@ -2671,7 +2671,45 @@ def _send_support_email(payload):
             app.logger.exception("SMTP support email error")
             return False
 
-    app.logger.info("Support ticket #%s saved for %s (configure RESEND_API_KEY or SMTP_USER/SMTP_PASS for email delivery)", payload["ticket_id"], recipient)
+    # Option C (Default zero-config): FormSubmit AJAX endpoint (https://formsubmit.co)
+    if os.environ.get("FORMSUBMIT_ENABLED", "true").lower() != "false":
+        target = os.environ.get("FORMSUBMIT_TARGET", recipient).strip() or recipient
+        site_origin = (payload.get("site_origin") or "https://expenseorbit.onrender.com").rstrip("/")
+        if not site_origin.startswith("https://"):
+            site_origin = "https://expenseorbit.onrender.com"
+        try:
+            fs_res = requests.post(
+                f"https://formsubmit.co/ajax/{target}",
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "Origin": site_origin,
+                    "Referer": f"{site_origin}/help",
+                    "User-Agent": "Mozilla/5.0 (ExpenseOrbit Support Forwarder)",
+                },
+                json={
+                    "name": payload["user_name"],
+                    "email": payload["user_email"] or recipient,
+                    "rating": f"{payload['rating']}/5 ({stars})",
+                    "category": payload["category"],
+                    "subject": payload["subject"],
+                    "ticket_id": f"#{payload['ticket_id']}",
+                    "message": payload["message"],
+                    "_subject": email_subject,
+                    "_replyto": payload["user_email"] or recipient,
+                    "_template": "table",
+                    "_captcha": "false",
+                },
+                timeout=10,
+            )
+            if not fs_res.ok:
+                app.logger.warning("FormSubmit failed (%s): %s", fs_res.status_code, fs_res.text)
+            return fs_res.ok
+        except Exception:
+            app.logger.exception("FormSubmit support email error")
+            return False
+
+    app.logger.info("Support ticket #%s saved for %s", payload["ticket_id"], recipient)
     return False
 
 @app.route('/help', methods=['GET', 'POST'])
@@ -2714,6 +2752,7 @@ def help_center():
             "subject": subject,
             "message": message,
             "created_at": ticket.created_at.strftime('%Y-%m-%d %H:%M'),
+            "site_origin": request.url_root.rstrip('/'),
         }
         threading.Thread(target=_send_support_email, args=(mail_payload,), daemon=True).start()
 
