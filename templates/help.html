@@ -20,6 +20,18 @@
             </div>
         </div>
 
+        <!-- Inline In-App Confirmation Banner -->
+        <div x-show="submittedSuccess" x-cloak x-transition
+             class="mb-5 p-4 rounded-2xl border bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900 flex items-start gap-3">
+            <span class="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+            </span>
+            <div>
+                <p class="text-sm font-bold text-emerald-800 dark:text-emerald-200">Feedback &amp; Rating Sent!</p>
+                <p class="text-xs text-emerald-700 dark:text-emerald-300 mt-0.5">Your message has been delivered and saved to your ticket history.</p>
+            </div>
+        </div>
+
         <form method="POST" action="{{ url_for('help_center') }}" @submit.prevent="submitHelpForm()" class="space-y-5">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="rating" :value="rating">
@@ -81,8 +93,9 @@
             </button>
         </form>
 
-        <!-- Browser-Direct FormSubmit Form (used for initial activation or direct fallback) -->
-        <form id="eo-formsubmit-direct" method="POST" action="https://formsubmit.co/{{ formsubmit_target }}" class="hidden">
+        <!-- Background Iframe + Hidden FormSubmit Fallback (keeps user inside ExpenseOrbit) -->
+        <iframe name="eo-formsubmit-frame" id="eo-formsubmit-frame" class="hidden" title="FormSubmit delivery"></iframe>
+        <form id="eo-formsubmit-direct" method="POST" target="eo-formsubmit-frame" action="https://formsubmit.co/{{ formsubmit_target }}" class="hidden">
             <input type="hidden" name="name" value="{{ user_name }}">
             <input type="hidden" name="email" value="{{ user_email }}">
             <input type="hidden" name="rating" value="5/5">
@@ -92,7 +105,7 @@
             <input type="hidden" name="_subject" value="">
             <input type="hidden" name="_replyto" value="{{ user_email }}">
             <input type="hidden" name="_template" value="table">
-            <input type="hidden" name="_next" value="{{ url_for('help_center', sent='1', _external=True) }}">
+            <input type="hidden" name="_captcha" value="false">
         </form>
     </div>
 
@@ -161,6 +174,7 @@ function helpFormState() {
         subject: '',
         message: '',
         submitting: false,
+        submittedSuccess: false,
         ratingLabel() {
             const r = this.hoverRating || this.rating;
             const labels = {
@@ -233,22 +247,25 @@ function helpFormState() {
                                 message: msg,
                                 _subject: fsSubject,
                                 _replyto: userEmail || formTarget,
-                                _template: 'table'
+                                _template: 'table',
+                                _captcha: 'false'
                             })
                         });
                         const fsData = await fsRes.json().catch(() => ({}));
-                        if (!fsRes.ok || fsData.success === false || fsData.success === 'false' || /activate/i.test(String(fsData.message || ''))) {
+                        if (!fsRes.ok || fsData.success === false || fsData.success === 'false') {
                             submitDirectFallback();
-                            return;
                         }
                     } catch (_) {
                         submitDirectFallback();
-                        return;
                     }
                 }
 
-                if (window.eoNotify) window.eoNotify(saveData.message || 'Feedback sent!', 'success', 'Submitted');
-                setTimeout(() => window.location.reload(), 650);
+                this.submittedSuccess = true;
+                this.subject = '';
+                this.message = '';
+                this.submitting = false;
+                if (window.eoNotify) window.eoNotify(saveData.message || 'Feedback & rating submitted!', 'success', 'Submitted');
+                setTimeout(() => window.location.reload(), 1200);
             } catch (e) {
                 if (window.eoNotify) window.eoNotify('Network error while submitting.', 'danger', 'Error');
                 this.submitting = false;
